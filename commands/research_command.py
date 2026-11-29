@@ -1,4 +1,5 @@
 from command import Command
 
 class ResearchCommand(Command):
-    pass
+    def execute(self):
+        self._mediator.start_research()

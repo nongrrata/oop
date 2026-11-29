@@ -1,11 +1,12 @@
 from enum import Enum
 from abc import ABC
+from systems.resource_system import Resources
 
 class EventType(Enum):
     CREATED = "created"
     DAMAGED = "damaged"
     DESTROYED = "destroyed"
-    GET_RESOURSES = "get_resourses"
+    GET_RESOURCES = "get_resources"
     BASE_CREATED = "base_created"
     BASE_DESTROYED = "base_destroyed"
 
@@ -76,9 +77,13 @@ class DestroyedEvent(UnitEvent):
     def damage(self) -> int: return self._damage
 
 class ResourceEvent(UnitEvent):
-    def __init__(self, unit_id: int, res_amount: int, pos: tuple[int, int], timestamp: float):
-        super().__init__(EventType.GET_RESOURSES, unit_id, pos, timestamp)
+    def __init__(self, unit_id: int, resource: Resources, res_amount: int, pos: tuple[int, int], timestamp: float):
+        super().__init__(EventType.GET_RESOURCES, unit_id, pos, timestamp)
         self._res_amount = res_amount
+        self._recource = resource
 
     @property
     def res_amount(self) -> int: return self._res_amount
+
+    @property
+    def resource(self) -> Resources: return self._recource

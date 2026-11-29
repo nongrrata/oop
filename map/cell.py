@@ -1,16 +1,18 @@
 from terrains.terrain_proxy import TerrainProxy
+from buildings.building import Building
 from units.unit import Unit
 from neutral_object import NeutralObject
 from base import Base
 import logging
 
 class Cell:
-    def __init__(self, pos: tuple[int, int], terrain: "TerrainProxy", neutral: NeutralObject | None = None, base: Base | None = None):
+    def __init__(self, pos: tuple[int, int], terrain: "TerrainProxy", neutral: NeutralObject | None = None, base: Base | None = None, building: Building | None = None):
         self._terrain = terrain
         self._unit: Unit = None
         self._neutral = neutral
         self._base = base
         self._pos = pos
+        self._building = building
         self._logger = logging.getLogger(__name__)
 
     @property
@@ -18,6 +20,9 @@ class Cell:
 
     @property
     def unit(self): return self._unit
+
+    @property
+    def building(self): return self._building
 
     @property
     def neutral(self): return self._neutral
@@ -29,7 +34,7 @@ class Cell:
     def position(self): return self._pos
 
     def is_free(self) -> bool:
-        return self.unit is None
+        return self.unit is None and self.building is None
 
     def place_unit(self, unit):
         if not self.is_free():
@@ -42,6 +47,18 @@ class Cell:
             self._logger.error("Ошибка при удалении юнита из клетки (клетка пуста)")
             raise RuntimeError("На клетке нет юнита")
         self._unit = None
+
+    def place_building(self, building):
+        if not self.is_free():
+            self._logger.error("Ошибка при размещении здания на клетку (клетка занята)")
+            raise RuntimeError("Клетка занята")
+        self._building = building
+
+    def remove_building(self):
+        if self._building is None:
+            self._logger.error("Ошибка при удалении здания из клетки (клетка пуста)")
+            raise RuntimeError("На клетке нет здания")
+        self._building = None        
 
     def set_neutral(self, obj):
         self._neutral = obj

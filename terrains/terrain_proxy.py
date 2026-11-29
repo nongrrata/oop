@@ -1,6 +1,7 @@
 from terrains.terrain import Terrain
 from units.unit import Unit
 from units.unit_type_info import UnitType
+from systems.resource_system import Resources
 import logging
 
 class TerrainProxy(Terrain):
@@ -31,6 +32,10 @@ class TerrainProxy(Terrain):
         result = base + extra
         self._logger.debug("armor_bonus для %s -> %f", unit_type.value, result)
         return result
+
+    def get_resource(self, resource: Resources):
+        if self._real_terrain.resource == resource:
+            return self._real_terrain.spend_resource()
 
     def clone(self) -> "TerrainProxy":
         self._logger.debug("Копия TerrainProxy создана")

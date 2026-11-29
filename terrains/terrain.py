@@ -1,8 +1,25 @@
 from abc import ABC, abstractmethod
 from units.unit_type_info import UnitType
 from copy import copy
+from systems.resource_system import Resources
 
 class Terrain(ABC):
+    def __init__(self, resource_amount: int, resource: Resources | None):
+        self._resource = resource
+        self._resource_amount = resource_amount
+
+    @property
+    def resource(self) -> Resources | None: return self._resource
+
+    def is_empty(self) -> bool:
+        return self._resource_amount == 0
+
+    def spend_resource(self) -> int:
+        amount = 25
+        if self.resource is not None and not self.is_empty:
+            self._resource_amount -= amount 
+        return amount
+
     @abstractmethod
     def is_passable(self, unit_type: str) -> bool:
         pass
@@ -23,6 +40,9 @@ class Terrain(ABC):
         return copy(self)
 
 class Plains(Terrain):
+    def __init__(self):
+        super().__init__(0, None)
+
     def is_passable(self, unit_type):
         return True
 
@@ -36,6 +56,9 @@ class Plains(Terrain):
         return "#"
 
 class Forest(Terrain):
+    def __init__(self):
+        super().__init__(100, Resources.WOOD)
+
     def is_passable(self, unit_type):
         return unit_type != "cataphract" and unit_type != "horse_archer" and unit_type != "heavy_archer"
 
@@ -48,20 +71,26 @@ class Forest(Terrain):
     def symbol(self):
         return "*"
 
-class Swamp(Terrain):
+class Hill(Terrain):
+    def __init__(self):
+        super().__init__(100, Resources.METAL)
+
     def is_passable(self, unit_type):
         return True
 
     def get_speed_modifier(self, unit_type):
-        return 0.3
+        return 0.6
 
     def get_armor_bonus(self, unit_type):
         return 0.75
 
     def symbol(self):
-        return "~"
+        return "^"
 
 class Pathway(Terrain):
+    def __init__(self):
+        super().__init__(0, None)
+
     def is_passable(self, unit_type):
         return True
 

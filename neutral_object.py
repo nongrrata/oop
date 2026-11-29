@@ -28,7 +28,7 @@ class TreasureChest(NeutralObject):
         return unit + self
 
     def symbol(self):
-        return "C"
+        return "$"
 
 class Trap(NeutralObject):
     def __rsub__(self, unit):
@@ -39,7 +39,7 @@ class Trap(NeutralObject):
         return unit - self
 
     def symbol(self):
-        return "T"
+        return "_"
 
 class Altar(NeutralObject):
     def __init__(self):
@@ -58,7 +58,7 @@ class Altar(NeutralObject):
         return unit * self
 
     def symbol(self):
-        return "A"
+        return "&"
 
 class EnergySource(NeutralObject):
     def __rtruediv__(self, unit):
@@ -69,4 +69,4 @@ class EnergySource(NeutralObject):
         return unit / self
 
     def symbol(self):
-        return "H"
+        return "+"

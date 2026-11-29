@@ -1,12 +1,11 @@
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 from units.unit_type_info import UnitTypeInfo
 from copy import copy
-from observer import Observable, Observer
-from unit_event import UnitEvent, DamageEvent, ResourceEvent, DestroyedEvent
-from datetime import datetime
+from game_mediator import GameMediator
+from systems.resource_system import Resources
 import logging
 
-class Unit(Observable):
+class Unit(ABC):
     _next_id = 0
 
     @classmethod
@@ -15,32 +14,22 @@ class Unit(Observable):
         cls._next_id += 1
         return current_id
 
-    def __init__(self, info: UnitTypeInfo, x: int, y: int):
+    def __init__(self, mediator: GameMediator, info: UnitTypeInfo, x: int, y: int):
         self._id = Unit.next_id()
         self._info = info
         self._current_health = info._max_health.value
         self._current_attack = info._base_attack.value
         self._current_armor_bonus = 0
         self._position = (x, y)
-        self._is_heavy: bool
-        self._observers: list[Observer] = []
+        self._current_order: str = ""
+        self._mediator = mediator
         self._logger = logging.getLogger(__name__)
 
-    def subscribe(self, observer):
-        if observer not in self._observers:
-            self._logger.debug("Добавлен наблюдатель для юнита (id: %d)", self.id)
-            self._observers.append(observer)
+    @property
+    def cost(self): return self._info._cost
 
-    def unsubscribe(self, observer):
-        if observer in self._observers:
-            self._logger.debug("Удален наблюдатель для юнита (id: %d)", self.id)
-            self._observers.remove(observer)
-
-    def notify(self, event: UnitEvent):
-        for observer in list(self._observers):
-            if observer in self._observers:
-                self._logger.debug("Оповещение наблюдателей юнитом (id: %d)", self.id)
-                observer.on_event(event)
+    @property
+    def max_health(self): return self._info._max_health.value
 
     @property
     def health(self): return self._current_health
@@ -58,6 +47,9 @@ class Unit(Observable):
     def position(self): return self._position
 
     @property
+    def current_order(self): return self._current_order
+
+    @property
     def id(self): return self._id
 
     @property
@@ -68,6 +60,9 @@ class Unit(Observable):
 
     @abstractmethod
     def symbol(self) -> str: pass
+
+    def set_order(self, order: str):
+        self._current_order = order
 
     def clone(self) -> "Unit":
         new_unit = copy(self)
@@ -85,11 +80,8 @@ class Unit(Observable):
     def take_damage(self, raw_damage: int):
         actual = max(0, raw_damage - self.armor)
         self._current_health -= actual
-        if self._current_health <= 0:
+        if self._current_health < 0:
             self._current_health = 0
-            self.notify(DestroyedEvent(self.id, raw_damage, self.position, datetime.now().timestamp()))
-        else:
-            self.notify(DamageEvent(self.id, actual, self.position, datetime.now().timestamp()))
         return actual
 
     def is_alive(self) -> bool:
@@ -101,5 +93,5 @@ class Unit(Observable):
     def heal(self):
         self._current_health = self._info._max_health.value
 
-    def get_resourses(self, amount):
-        self.notify(ResourceEvent(self.id, amount, self.position, datetime.now().timestamp()))
+    def get_resourses(self, resource: Resources, amount: int):
+        self._mediator.notify_resource_collected(resource, amount)

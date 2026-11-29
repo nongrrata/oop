@@ -3,8 +3,8 @@ from terrains.terrain_factories import RandomTerrainFactory
 from terrains.terrain_proxy import TerrainProxy
 from neutral_object import NeutralObject
 from neutral_obj_factories import RandomNeutralObjFactory
-from observer import Observer
-from unit_event import Event, EventType
+from systems.resource_system import Resources
+from buildings.building import BuildingType
 import logging
 import sys
 
@@ -27,7 +27,7 @@ class TerrainMapIterator:
             self._index_j = 0
         return cell
 
-class TerrainMap(Observer):
+class TerrainMap:
     def __init__(self, width, height, max_units):
         if width <= 0 or width > 50:
             raise ValueError("Недопустимая величина ширины поля")
@@ -46,16 +46,6 @@ class TerrainMap(Observer):
             for j in range(1, height + 1)
         ]
         self._logger = logging.getLogger(__name__)
-            
-    def on_event(self, event: Event):
-        if event.type == EventType.DESTROYED:
-            self.get_cell(event.position).remove_unit()
-        elif event.type == EventType.CREATED:
-            self.place_unit_at(event.unit, event.unit.position)
-        elif event.type == EventType.BASE_CREATED:
-            self.get_cell(event.position).place_base(event.base)
-        elif event.type == EventType.BASE_DESTROYED:
-            self.get_cell(event.position).remove_base()
 
     def _in_bounds(self, pos) -> bool:
         x, y = pos
@@ -76,6 +66,47 @@ class TerrainMap(Observer):
     def place_neutral_obj_at(self, neutral, pos):
         self.get_cell(pos).set_neutral(neutral)
 
+    def find_resource(self, unit_pos: tuple[int, int], resource: Resources) -> tuple[int, int]:
+        x, y = unit_pos
+        max_radius = max(self._height, self._width) // 2 + 1
+        for i in range(1, max_radius):
+            for dx in range(-i, i + 1):
+                cx, cy = x + dx, y - i
+                if self._in_bounds(cx, cy):
+                    cell = self.get_cell((cx, cy))
+                    if cell.terrain.resource == resource and not cell.terrain.is_empty:
+                        return (cx, cy)
+                cx, cy = x + dx, y + i
+                if self._in_bounds(cx, cy):
+                    cell = self.get_cell((cx, cy))
+                    if cell.terrain.resource == resource and not cell.terrain.is_empty:
+                        return (cx, cy)
+                        
+            for dy in range(-i + 1, i):
+                cx, cy = x - i, y + dy
+                if self._in_bounds(cx, cy):
+                    cell = self.get_cell((cx, cy))
+                    if cell.terrain.resource == resource and not cell.terrain.is_empty:
+                        return (cx, cy)
+                cx, cy = x + i, y + dy
+                if self._in_bounds(cx, cy):
+                    cell = self.get_cell((cx, cy))
+                    if cell.terrain.resource == resource and not cell.terrain.is_empty:
+                        return (cx, cy)
+
+    def find_free_cell(self, pos: tuple[int, int]) -> tuple[int, int] | None:
+        x, y = pos
+        for dx in range(-1, 2):
+            for dy in range(-1, 2):
+                if dx == 0 and dy == 0:
+                    continue
+                cx, cy = x + dx, y + dy
+                if self._in_bounds(cx, cy):
+                    cell = self.get_cell((cx, cy))
+                    if cell.is_free:
+                        return (cx, cy)
+        return None
+
     def deep_copy(self) -> "TerrainMap":
         new_terrain_map = TerrainMap(self._width, self._height, self._max_units)
         for i in range(self._height):
@@ -87,6 +118,8 @@ class TerrainMap(Observer):
                     new_cell._unit = cell.unit.clone()
                 if cell.neutral is not None:
                     new_cell._neutral = cell.neutral.clone()
+                if cell.building is not None:
+                    new_cell._building = cell.building.clone()
         self._logger.debug("Карта скопирована")
         return new_terrain_map
 
@@ -102,6 +135,8 @@ class TerrainMap(Observer):
     def symbol(self, cell: Cell) -> str:
         if cell.base:
             return cell.base.symbol()
+        elif cell.building:
+            return cell.building.symbol()
         elif cell.unit:
             return cell.unit.symbol()
         elif cell.neutral:
@@ -117,12 +152,13 @@ class TerrainMap(Observer):
         COLORS = {
             "*": "\033[32m",
             "#": "\033[38;2;0;100;0m",
-            "~": "\033[38;2;0;150;255m",
+            "^": "\033[38;5;240m",
             "|": "\033[37m",
-            "H": "\033[31m",
-            "A": "\033[35m",
-            "C": "\033[38;2;255;215;0m",
-            "T": "\033[38;2;139;69;19m"
+            "+": "\033[31m",
+            "&": "\033[35m",
+            "$": "\033[38;2;255;215;0m",
+            "_": "\033[38;2;139;69;19m",
+            "%": "\033[38;5;208m"
         }
         RESET = "\033[0m"
         WALL_COLOR = "\033[90m"
@@ -145,5 +181,5 @@ class TerrainMap(Observer):
             row_parts.append(f"{WALL_COLOR}X{RESET}")
             lines.append("".join(row_parts))
         lines.append(f"{WALL_COLOR}{raw_top}{RESET}")
-        self._logger.debug("Карта отрисована")
         print("\n".join(lines))
+        self._logger.debug("Карта отрисована")

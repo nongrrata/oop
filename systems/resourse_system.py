@@ -1,2 +1,0 @@
-class ResourseSystem:
-    pass
