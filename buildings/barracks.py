@@ -1,5 +1,5 @@
-from building import BuildingType, Building
-from unit_factory import UnitFactory
+from buildings.building import BuildingType, Building
+from units_factory import UnitFactory
 from units.unit import Unit
 
 class Barracks(Building):

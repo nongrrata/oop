@@ -1,7 +1,7 @@
 from terrains.terrain import Terrain
 from units.unit import Unit
 from units.unit_type_info import UnitType
-from systems.resource_system import Resources
+from resources_types import Resources
 import logging
 
 class TerrainProxy(Terrain):
@@ -9,6 +9,15 @@ class TerrainProxy(Terrain):
         self._real_terrain = real_terrain
         self._logger = logging.getLogger(__name__)
         self._cache: dict[tuple[str, Unit], float] = {}
+
+    @property
+    def resource(self) -> Resources: return self._real_terrain.resource
+
+    @property
+    def is_empty(self) -> bool: return self._real_terrain.is_empty()
+
+    def spend_resource(self) -> int:
+        return self._real_terrain.spend_resource()
 
     def is_passable(self, unit_type: str):
         result = self._real_terrain.is_passable(unit_type)
@@ -27,14 +36,14 @@ class TerrainProxy(Terrain):
     def get_armor_bonus(self, unit_type):
         base = self._real_terrain.get_armor_bonus(unit_type)
         extra = 0.0
-        if unit_type == UnitType.INFANTRY:
+        if unit_type is UnitType.INFANTRY:
             extra += 0.25
         result = base + extra
         self._logger.debug("armor_bonus для %s -> %f", unit_type.value, result)
         return result
 
     def get_resource(self, resource: Resources):
-        if self._real_terrain.resource == resource:
+        if self._real_terrain.resource is resource:
             return self._real_terrain.spend_resource()
 
     def clone(self) -> "TerrainProxy":

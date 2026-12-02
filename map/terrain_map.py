@@ -3,8 +3,7 @@ from terrains.terrain_factories import RandomTerrainFactory
 from terrains.terrain_proxy import TerrainProxy
 from neutral_object import NeutralObject
 from neutral_obj_factories import RandomNeutralObjFactory
-from systems.resource_system import Resources
-from buildings.building import BuildingType
+from resources_types import Resources
 import logging
 import sys
 
@@ -66,32 +65,32 @@ class TerrainMap:
     def place_neutral_obj_at(self, neutral, pos):
         self.get_cell(pos).set_neutral(neutral)
 
-    def find_resource(self, unit_pos: tuple[int, int], resource: Resources) -> tuple[int, int]:
+    def find_resource(self, unit_pos: tuple[int, int], resource: str) -> tuple[int, int]:
         x, y = unit_pos
         max_radius = max(self._height, self._width) // 2 + 1
         for i in range(1, max_radius):
             for dx in range(-i, i + 1):
                 cx, cy = x + dx, y - i
-                if self._in_bounds(cx, cy):
+                if self._in_bounds((cx, cy)):
                     cell = self.get_cell((cx, cy))
-                    if cell.terrain.resource == resource and not cell.terrain.is_empty:
+                    if cell.terrain.resource is not None and cell.terrain.resource.value == resource and not cell.terrain.is_empty:
                         return (cx, cy)
                 cx, cy = x + dx, y + i
-                if self._in_bounds(cx, cy):
+                if self._in_bounds((cx, cy)):
                     cell = self.get_cell((cx, cy))
-                    if cell.terrain.resource == resource and not cell.terrain.is_empty:
+                    if cell.terrain.resource is not None and cell.terrain.resource.value == resource and not cell.terrain.is_empty:
                         return (cx, cy)
                         
             for dy in range(-i + 1, i):
                 cx, cy = x - i, y + dy
-                if self._in_bounds(cx, cy):
+                if self._in_bounds((cx, cy)):
                     cell = self.get_cell((cx, cy))
-                    if cell.terrain.resource == resource and not cell.terrain.is_empty:
+                    if cell.terrain.resource is not None and cell.terrain.resource.value == resource and not cell.terrain.is_empty:
                         return (cx, cy)
                 cx, cy = x + i, y + dy
-                if self._in_bounds(cx, cy):
+                if self._in_bounds((cx, cy)):
                     cell = self.get_cell((cx, cy))
-                    if cell.terrain.resource == resource and not cell.terrain.is_empty:
+                    if cell.terrain.resource is not None and cell.terrain.resource.value == resource and not cell.terrain.is_empty:
                         return (cx, cy)
 
     def find_free_cell(self, pos: tuple[int, int]) -> tuple[int, int] | None:
@@ -101,7 +100,7 @@ class TerrainMap:
                 if dx == 0 and dy == 0:
                     continue
                 cx, cy = x + dx, y + dy
-                if self._in_bounds(cx, cy):
+                if self._in_bounds((cx, cy)):
                     cell = self.get_cell((cx, cy))
                     if cell.is_free:
                         return (cx, cy)
@@ -144,10 +143,11 @@ class TerrainMap:
         else:
             return cell.terrain.symbol()
 
-    def render(self) -> None:
+    def render(self, stats: list[str], input_buffer: str = "") -> None:
         if not sys.stdout.isatty():
             return
-        print("\033[H\033[J", end="", flush=True)
+
+        sys.stdout.write("\033[H")
 
         COLORS = {
             "*": "\033[32m",
@@ -167,6 +167,7 @@ class TerrainMap:
         lines = []
         raw_top = "X X" + "   X" * (self._width - 1) + " X"
         lines.append(f"{WALL_COLOR}{raw_top}{RESET}")
+        
         for y in range(1, self._height + 1):
             row_parts = [f"{WALL_COLOR}X{RESET}"]
             for x in range(1, self._width + 1):
@@ -180,6 +181,23 @@ class TerrainMap:
             row_parts[-1] = row_parts[-1][:-1]
             row_parts.append(f"{WALL_COLOR}X{RESET}")
             lines.append("".join(row_parts))
+            
         lines.append(f"{WALL_COLOR}{raw_top}{RESET}")
-        print("\n".join(lines))
-        self._logger.debug("Карта отрисована")
+
+        map_width = len(raw_top)
+        
+        final_output = []
+        
+        for i in range(max(len(lines), len(stats))):
+            map_line = lines[i] if i < len(lines) else ""
+            stat_line = stats[i] if i < len(stats) else ""
+            
+            if map_line:
+                final_output.append(f"{map_line}  |  {stat_line}\033[K")
+            else:
+                final_output.append(f"{' ' * map_width}  |  {stat_line}\033[K")
+
+        final_output.append(f"\033[K\033[1;33m>>> \033[0m{input_buffer}")
+
+        sys.stdout.write("\n".join(final_output))
+        sys.stdout.flush()

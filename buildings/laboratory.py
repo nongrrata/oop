@@ -1,4 +1,4 @@
-from building import BuildingType, Building
+from buildings.building import BuildingType, Building
 
 class Laboratory(Building):
     def __init__(self, health, position):
@@ -10,7 +10,6 @@ class Laboratory(Building):
     def produce(self):
         if not self.is_completed:
             raise RuntimeError("Лаборатория еще не готова для исследования")
-        self._mediator.notify_research_completed()
 
     def symbol(self):
         if not self.is_completed():

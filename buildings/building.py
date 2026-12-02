@@ -1,7 +1,6 @@
 from abc import ABC, abstractmethod
 from enum import Enum
 from copy import copy
-from game_mediator import GameMediator
 
 class BuildingType(Enum):
     BARRACKS = "barracks"
@@ -17,14 +16,13 @@ class Building(ABC):
         cls._next_id += 1
         return current_id
 
-    def __init__(self, mediator: GameMediator, type: BuildingType, health: int, position: tuple[int, int]):
+    def __init__(self, type: BuildingType, health: int, position: tuple[int, int]):
         self._id = Building.next_id()
         self._type = type
         self._current_health = health
         self._position = position
         self._build_progress: float = 0.0
         self._resource: int = 0
-        self._mediator = mediator
 
     @property
     def health(self) -> int: return self._current_health
@@ -52,8 +50,6 @@ class Building(ABC):
         self._resource -= amount
 
     def is_completed(self) -> bool:
-        if self._build_progress >= 1.0:
-            self._mediator.notify_building_completed(self.id)
         return self._build_progress >= 1.0
 
     def take_damage(self, damage: int) -> int:
@@ -72,6 +68,9 @@ class Building(ABC):
     @abstractmethod
     def update(self):
         pass
+
+    def process(self):
+        self.update()
 
     @abstractmethod
     def produce(self):

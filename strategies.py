@@ -20,4 +20,4 @@ class DamageStrategy(InteractionStrategy):
 
 class ResourceStrategy(InteractionStrategy):
     def apply(self, unit):
-        unit.get_resourses(50)
+        return unit.get_gold(50)

@@ -1,12 +1,11 @@
-from unit_factory import UnitFactory
+from units_factory import UnitFactory
 from units.unit import Unit
 from buildings.building import Building
-from systems.resource_system import Resources
-from game_mediator import GameMediator
+from resources_types import Resources
 import logging
 
 class Base:
-    def __init__(self, mediator: GameMediator, health: int, max_units: int, max_buildings: int, def_lvl: int, position: tuple[int, int]):
+    def __init__(self, health: int, max_units: int, max_buildings: int, def_lvl: int, position: tuple[int, int]):
         self._health = health
         self._max_units = max_units
         self._def_lvl = def_lvl
@@ -14,12 +13,15 @@ class Base:
         self._buildings: dict[int, Building] = {}
         self._max_buildings = max_buildings
         self._count_units = 0
-        self._resources: dict[Resources, int] = {}
+        self._resources: dict[str, int] = {
+            Resources.WOOD.value: 0,
+            Resources.METAL.value: 0,
+            Resources.GOLD.value: 0
+        }
         self._position = position
         self._logger = logging.getLogger(__name__)
         self._factory = UnitFactory()
         self._is_disposed = False
-        self._mediator = mediator
 
     @property
     def position(self) -> tuple[int, int]: return self._position
@@ -34,7 +36,6 @@ class Base:
         x, y = pos
         unit = self._factory.create_unit(kind, x, y)
         self._units[unit.id] = unit
-        unit.subscribe(self)
         self._count_units += 1
         self._logger.debug("Создан %s на клетке (%d, %d)", kind, pos[0], pos[1])
         return unit
@@ -66,7 +67,6 @@ class Base:
         self._is_disposed = True
         self._units.clear()
         self._count_units = 0
-        self._mediator.notify_base_destroyed()
         self._logger.debug("База удалена")
 
     def take_damage(self, raw_damage: int):
@@ -90,7 +90,7 @@ class Base:
             raise RuntimeError(f"id: {building_id} здания не существует")
         return self._buildings[building_id]
 
-    def add_resources(self, resource: Resources, amount: int):
+    def add_resources(self, resource: str, amount: int):
         if amount <= 0:
             raise ValueError("Величина ресурсов должна быть положительной")
         self._resources[resource] += amount

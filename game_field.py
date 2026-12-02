@@ -1,5 +1,5 @@
 from units.unit import Unit
-from unit_factory import UnitFactory
+from units_factory import UnitFactory
 
 class GameFieldIterator:
     def __init__(self, field: "GameField"):

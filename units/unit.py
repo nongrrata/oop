@@ -1,8 +1,6 @@
 from abc import ABC, abstractmethod
 from units.unit_type_info import UnitTypeInfo
 from copy import copy
-from game_mediator import GameMediator
-from systems.resource_system import Resources
 import logging
 
 class Unit(ABC):
@@ -14,15 +12,13 @@ class Unit(ABC):
         cls._next_id += 1
         return current_id
 
-    def __init__(self, mediator: GameMediator, info: UnitTypeInfo, x: int, y: int):
+    def __init__(self, info: UnitTypeInfo, x: int, y: int):
         self._id = Unit.next_id()
         self._info = info
         self._current_health = info._max_health.value
         self._current_attack = info._base_attack.value
         self._current_armor_bonus = 0
         self._position = (x, y)
-        self._current_order: str = ""
-        self._mediator = mediator
         self._logger = logging.getLogger(__name__)
 
     @property
@@ -61,9 +57,6 @@ class Unit(ABC):
     @abstractmethod
     def symbol(self) -> str: pass
 
-    def set_order(self, order: str):
-        self._current_order = order
-
     def clone(self) -> "Unit":
         new_unit = copy(self)
         new_unit._id = Unit.next_id()
@@ -93,5 +86,5 @@ class Unit(ABC):
     def heal(self):
         self._current_health = self._info._max_health.value
 
-    def get_resourses(self, resource: Resources, amount: int):
-        self._mediator.notify_resource_collected(resource, amount)
+    def get_gold(self, amount: int) -> int:
+        return amount

@@ -1,13 +1,11 @@
 from buildings.building import Building, BuildingType
 from building_factory import BuildingFactory
-from game_mediator import GameMediator
 from units.unit import Unit
 
 class BuildingManager:
-    def __init__(self, mediator: GameMediator):
+    def __init__(self):
         self._buildings: dict[int, Building] = {}
         self._factory = BuildingFactory()
-        self._mediator = mediator
 
     @property
     def buildings(self) -> dict[int, Building]: return self._buildings

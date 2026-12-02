@@ -10,7 +10,7 @@ class UnitFactory:
             return Swordsman(UnitTypeInfo.get_info(UnitType.INFANTRY), x, y)
         elif kind == "spearman":
             return Spearman(UnitTypeInfo.get_info(UnitType.INFANTRY), x, y)
-        elif kind == "light_archer":
+        elif kind == "medic_archer":
             return MedicArcher(UnitTypeInfo.get_info(UnitType.ARCHER), x, y)
         elif kind == "heavy_archer":
             return HeavyArcher(UnitTypeInfo.get_info(UnitType.ARCHER), x, y)

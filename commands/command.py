@@ -1,9 +1,9 @@
 from abc import ABC, abstractmethod
-from game_mediator import GameMediator
+from game_facade import GameFacade
 
 class Command(ABC):
-    def __init__(self, mediator: GameMediator):
-        self._mediator = mediator
+    def __init__(self, facade: GameFacade):
+        self._facade = facade
 
     @abstractmethod
     def execute(self):

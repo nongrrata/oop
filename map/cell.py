@@ -33,11 +33,14 @@ class Cell:
     @property
     def position(self): return self._pos
 
-    def is_free(self) -> bool:
-        return self.unit is None and self.building is None
+    def is_unit_free(self) -> bool:
+        return self.unit is None
+
+    def is_building_free(self) -> bool:
+        return self.building is None
 
     def place_unit(self, unit):
-        if not self.is_free():
+        if not self.is_unit_free():
             self._logger.error("Ошибка при размещении юнита на клетку (клетка занята)")
             raise RuntimeError("Клетка занята")
         self._unit = unit
@@ -49,7 +52,7 @@ class Cell:
         self._unit = None
 
     def place_building(self, building):
-        if not self.is_free():
+        if not self.is_building_free():
             self._logger.error("Ошибка при размещении здания на клетку (клетка занята)")
             raise RuntimeError("Клетка занята")
         self._building = building

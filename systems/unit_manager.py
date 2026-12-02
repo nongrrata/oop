@@ -1,12 +1,10 @@
 from units.unit import Unit
-from unit_factory import UnitFactory
-from game_mediator import GameMediator
+from units_factory import UnitFactory
 
 class UnitManager:
-    def __init__(self, mediator: GameMediator):
+    def __init__(self):
         self._units: dict[int, Unit] = {}
         self._factory = UnitFactory()
-        self._mediator = mediator
 
     @property
     def units(self) -> dict[int, Unit]: return self._units
@@ -14,12 +12,10 @@ class UnitManager:
     def create_unit(self, unit_type: str, pos: tuple[int, int]) -> Unit:
         unit = self._factory.create_unit(unit_type, pos[0], pos[1])
         self._units[unit.id] = unit
-        self._mediator.notify_unit_created(unit.id)
         return unit
 
     def add_unit(self, unit: Unit):
         self._units[unit.id] = unit
-        self._mediator.notify_unit_created(unit.id)
 
     def get_unit_by_id(self, id: int) -> Unit:
         if id not in self._units:

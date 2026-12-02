@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from units.unit_type_info import UnitType
 from copy import copy
-from systems.resource_system import Resources
+from resources_types import Resources
 
 class Terrain(ABC):
     def __init__(self, resource_amount: int, resource: Resources | None):

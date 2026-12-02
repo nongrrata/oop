@@ -1,12 +1,11 @@
-from command import Command
-from systems.resource_system import Resources
-from buildings.building import Building
+from commands.command import Command
 
 class DistributeResoursesCommand(Command):
-    def __init__(self, resource: Resources, amount: int, receiver: Building):
+    def __init__(self, facade, resource: str, amount: int, receiver_id: int):
+        super().__init__(facade)
         self._resource = resource
         self._amount = amount
-        self._receiver = receiver
+        self._receiver_id = receiver_id
 
     def execute(self):
-        self._mediator.distribute_resource(self._resource, self._amount, self._receiver)
+        self._facade.distribute_resourses(self._resource, self._amount, self._receiver_id)

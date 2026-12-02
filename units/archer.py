@@ -8,11 +8,11 @@ class Archer(Unit, ABC):
 class MedicArcher(Archer):
     def __init__(self, info: UnitTypeInfo, x, y):
         super().__init__(info, x, y)
-        self._is_heal = False
+        self._can_heal = True
 
-    def is_heal(self) -> bool:
-        self._is_heal = True
-        return not self._is_heal
+    def can_heal(self) -> bool:
+        self._can_heal = False
+        return not self._can_heal
 
     def get_type(self):
         return "medic_archer"

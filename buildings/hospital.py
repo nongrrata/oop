@@ -1,4 +1,4 @@
-from building import BuildingType, Building
+from buildings.building import BuildingType, Building
 from units.unit import Unit
 
 class Hospital(Building):
