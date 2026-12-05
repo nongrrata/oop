@@ -16,7 +16,7 @@ class Terrain(ABC):
 
     def spend_resource(self) -> int:
         amount = 25
-        if self.resource is not None and not self.is_empty:
+        if self.resource is not None and not self.is_empty():
             self._resource_amount -= amount 
         return amount
 

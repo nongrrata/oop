@@ -42,7 +42,7 @@ class GameLoop:
             self._stats_lines = [
                 "=== ПОСЛЕДНЯЯ КОМАНДА ===",
                 f"> {cmd}",
-                f"{result}",
+                "",
                 "",
                 "stats all — сводка",
                 "exit — выход",

@@ -1,5 +1,4 @@
 from game_mediator import GameMediator
-from buildings.building import Building
 import logging
 
 class GameFacade:

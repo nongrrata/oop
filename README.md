@@ -1,228 +1,575 @@
-# 1. Архитектура (текстовое UML-описание)
+# Консольная стратегия: паттерны «Фасад», «Посредник», «Команда» и «Цепочка обязанностей»
 
-## Классы и их ответственности
+Проект — консольная игра-стратегия: карта с ландшафтом, база, юниты, здания, ресурсы, бой. Управление происходит вводом текстовых команд. В работе показано совместное применение четырёх поведенческих и структурных паттернов проектирования:
 
-| Класс / интерфейс | Роль | Ключевые члены |
-|---|---|---|
-| `Base` (implements `Observer`) | Хранилище юнитов, «казарма» | `_units: dict[int, Unit]`, `_factory: UnitFactory`, `position`, `create_unit()`, `remove_unit()`, `get_unit()`, `on_unit_event()` |
-| `Unit` (implements `Observable`) | Абстрактный юнит | `_id`, `_info: UnitTypeInfo`, `_current_health`, `_current_attack`, `_current_armor_bonus`, `_observers: list[Observer]`, `subscribe/unsubscribe/notify`, `move()`, `take_damage()`, `heal()`, `get_attack_boost()`, `get_resourses()`, `clone()` |
-| `UnitTypeInfo` | «Легковес» — разделяемая неизменяемая информация о типе | `_pool: Dict[UnitType, UnitTypeInfo]`, `_max_health: Health`, `_base_armor: Armor`, `_base_attack: Attack`, `_base_speed`, `_cost`, `_type`; `get_info()` |
-| `Terrain` (ABC) | Ландшафт | `is_passable()`, `get_speed_modifier()`, `get_armor_bonus()`, `symbol()`, `clone()` |
-| `TerrainProxy` (inherits `Terrain`) | Обёртка над `Terrain` | `_real_terrain`, `_cache`, `_logger`; делегирует методы, кэширует, добавляет бонус брони пехоте |
-| `NeutralObject` (ABC) | Нейтральный объект | `_strategy: InteractionStrategy`, `interact()`, `clone()`, `symbol()` |
-| `InteractionStrategy` (ABC) | Поведение взаимодействия | `apply(unit)` |
-| `TerrainMap` (implements `Observer`) | Карта | `_cells: Cell[][]`, `_terrain_factory`, `_neutral_obj_factory`, `get_cell()`, `render()`, `deep_copy()`, `on_unit_event()` |
-| `Cell` | Клетка карты | `_terrain: TerrainProxy`, `_unit`, `_neutral`, `_base`, `place_unit()`, `remove_unit()`, `set_neutral()`, `take_neutral()`, `place_base()` |
-| `UnitFactory` | Порождающий | `create_unit(kind, x, y)` |
-| `RandomTerrainFactory` / `RandomNeutralObjFactory` | Порождающие | `create()` |
-| `GameController` | Оркестратор сценариев | `setup_map()`, `setup_base()`, `spawn_unit()`, `move_unit()`, `interact()`, `run()` |
-
-## Отношения (UML-нотация)
-
-```
-                ┌──────────────────────────────┐
-                │           Observer           │◄──────────┐
-                │  + on_unit_event(event)      │           │
-                └──────────────▲───────────────┘           │
-                               │ implements                 │ implements
-                ┌──────────────┴────────────┐  ┌────────────┴────────────┐
-                │            Base           │  │       TerrainMap        │
-                │ - _units: dict[int, Unit] │  │ - _cells: Cell[][]      │
-                │ - _factory: UnitFactory   │  │ - _terrain_factory      │
-                │ + create_unit(kind,pos)   │  │ - _neutral_obj_factory  │
-                │ + remove_unit(id)         │  │ + get_cell(pos)         │
-                │ + get_unit(id)            │  │ + render()              │
-                └───────┬───────────────────┘  └───────┬─────────────────┘
-                        │ 1 creates / aggregates      │ 1..* contains
-                        │ 0..*                        ▼
-                        │                      ┌───────────────┐
-                        ▼                      │     Cell      │
-                ┌───────────────┐              │ - _terrain    │
-                │     Unit      │◄─────────────│ - _unit       │
-                │ - _info       │ 0..1         │ - _neutral    │
-                │ - _observers  │              │ - _base       │
-                └───┬───────┬───┘              └───────┬───────┘
-                    │       │                          │ 1
-                    │ 0..*  │ 1                        ▼
-                    ▼       ▼                  ┌────────────────┐
-             ┌──────────┐ ┌───────────────┐   │  TerrainProxy  │
-             │ Observer │ │ UnitTypeInfo  │   │ - _real_terrain│
-             └──────────┘ │ _pool: shared │   │ - _cache       │
-                          └───────┬───────┘   └───────┬────────┘
-                                  │ 1                 │ delegates
-                                  ▼                   ▼
-                         ┌────────┴────────┐   ┌──────────────┐
-                         │ Health, Armor,  │   │   Terrain    │
-                         │ Attack          │   │ (ABC)        │
-                         └─────────────────┘   └──▲──▲──▲──▲──┘
-                                                 │  │  │  │
-                                      Plains ────┘  │  │  └──── Pathway
-                                                    │  │
-                                                Forest Swamp
-
-                ┌─────────────────────┐        ┌─────────────────────┐
-                │   NeutralObject     │◆──────►│ InteractionStrategy │
-                │ - _strategy         │ 1    1 │ + apply(unit)       │
-                │ + interact(unit)    │        └───▲────▲────▲────▲───┘
-                └──────▲──────────────┘            │    │    │    │
-       ┌───────────────┼───────────────┐  HealthRestore Damage Resource AttackBoost
-       │               │               │
-  TreasureChest     Trap            Altar          EnergySource
-  (__radd__)     (__rsub__)      (__rmul__)       (__rtruediv__)
-```
-
-## Кратко о связях
-
-- **`Base` ◆→ `Unit`** — агрегация/композиция: база создаёт юнитов через `UnitFactory`, хранит их в `_units`, удаляет по событию `DESTROYED`.
-- **`Unit` ◆→ `UnitTypeInfo`** — общая (разделяемая) ссылка, отражает легковес.
-- **`Unit` ◇→ `Observer`** — список подписчиков (`Base`, `TerrainMap`), оповещение через `notify(event)`.
-- **`Base` и `TerrainMap` реализуют `Observer`** — принимают `UnitEvent`.
-- **`Cell` ◆→ `TerrainProxy`**, `Cell ◇→ Unit`, `Cell ◇→ NeutralObject`, `Cell ◇→ Base`.
-- **`TerrainProxy` ◆→ `Terrain`** — обёртка (прокси).
-- **`NeutralObject` ◆→ `InteractionStrategy`** — стратегия подставляется в объект (в т.ч. динамически в `Altar.__rmul__`).
-- **`TerrainMap` ◆→ `RandomTerrainFactory` / `RandomNeutralObjFactory`** — порождающие.
+| Паттерн | Тип | Где реализован | Роль в проекте |
+|---|---|---|---|
+| Фасад (Facade) | структурный | `GameFacade` | единая точка входа в игровую логику для клиента |
+| Посредник (Mediator) | поведенческий | `GameMediator` | координация подсистем (юниты, здания, ресурсы, бой, карта, база) |
+| Команда (Command) | поведенческий | `Command` и наследники | инкапсуляция игрового действия в объект |
+| Цепочка обязанностей (Chain of Responsibility) | поведенческий | `Handler` и наследники | разбор строки ввода и выбор нужной команды |
 
 ---
 
-# 2. Паттерны
+## 1. Архитектура
 
-## 2.1 Наблюдатель (Observer)
+### 1.1. Общая схема
 
-**Где:** `observer.py` (`Observer`, `Observable`), `unit.py`, `base.py`, `terrain_map.py`, `unit_event.py`.
+Ввод пользователя проходит через четыре слоя. Каждый слой отвечает за своё и ничего не знает о деталях следующих.
 
-**Как реализовано:**
-- `Unit` — субъект (`Observable`): хранит `_observers`, методы `subscribe/unsubscribe/notify`.
-- `Base` и `TerrainMap` — конкретные наблюдатели, реализуют `on_unit_event(event)`.
-- События `UnitEvent` (подтипы: `CreateEvent`, `DamageEvent`, `DestroyedEvent`, `ResourceEvent`) содержат `type`, `unit_id`, `position`, `timestamp` и специфичные поля (`damage`, `res_amount`).
-- Оповещения происходят в `Unit.take_damage()` (→ `DamageEvent`/`DestroyedEvent`), `Unit.get_resourses()` (→ `ResourceEvent`), а `CreateEvent` генерируется в `GameController.spawn_unit()`.
+```mermaid
+flowchart LR
+    U([Пользователь<br/>строка ввода]) --> F1[GameFacade<br/>process_input]
+    F1 --> H[Цепочка обработчиков<br/>Handler]
+    H -->|создаёт| C[Command]
+    C -->|execute| F2[GameFacade<br/>методы действий]
+    F2 --> M[GameMediator]
+    M --> UM[UnitManager]
+    M --> BM[BuildingManager]
+    M --> RS[ResourceSystem]
+    M --> CS[CombatSystem]
+    M --> TM[TerrainMap]
+    M --> B[Base]
+```
 
-**Реакции:**
-- `Base` пополняет ресурсы (`GET_RESOURSES`), удаляет юнита из словаря при `DESTROYED`.
-- `TerrainMap` убирает/ставит юнита в клетку по `event.position` при `DESTROYED`/`CREATED`.
+Слои:
 
-**Преимущества:** слабая связанность — `Unit` ничего не знает о `Base`/`TerrainMap`; легко добавить нового наблюдателя (логгер, статистика) без изменения `Unit`.
+1. **Слой ввода (Chain of Responsibility)** — `Handler` и его наследники. Получают строку, проверяют, «их» ли это команда, разбирают и валидируют аргументы.
+2. **Слой действий (Command)** — `Command` и наследники. Хранят параметры запроса и вызывают нужный метод фасада.
+3. **Слой интерфейса к логике (Facade)** — `GameFacade`. Предоставляет простой набор операций (`create_unit`, `move_unit`, `attack` и т.д.), логирует их и после каждого действия обновляет здания.
+4. **Слой координации (Mediator)** — `GameMediator`. Содержит правила взаимодействия подсистем между собой.
 
-## 2.2 Стратегия (Strategy)
+### 1.2. Структура каталогов (фрагмент)
 
-**Где:** `strategies.py`, `neutral_object.py`.
+```
+.
+├── base.py                   # Base — база игрока
+├── game_mediator.py          # GameMediator
+├── game_facade.py            # GameFacade
+├── stats_scopes.py           # StatsScopes (UNITS, BUILDINGS, RESOURCES, ALL)
+├── neutral_object.py         # нейтральные объекты (TreasureChest и др.)
+├── commands/
+│   ├── command.py            # Command (абстрактная)
+│   ├── create_unit_command.py
+│   ├── move_unit_command.py
+│   └── ...                   # остальные команды
+├── handlers/
+│   ├── handler.py            # Handler (абстрактный)
+│   ├── create_handler.py
+│   ├── move_handler.py
+│   └── ...                   # остальные обработчики
+├── systems/                  # UnitManager, ResourceSystem, CombatSystem, BuildingManager
+├── map/                      # TerrainMap и клетки
+├── units/                    # юниты (в т.ч. MedicArcher)
+└── buildings/                # здания (BuildingType, госпиталь, казарма, лаборатория)
+```
 
-**Как реализовано:**
-- Интерфейс `InteractionStrategy.apply(unit)`.
-- Конкретные стратегии: `AttackBoostStrategy` (+5 атаки), `HealthRestoreStrategy` (полное лечение), `DamageStrategy` (15 урона), `ResourceStrategy` (+50 золота).
-- `NeutralObject` хранит ссылку `_strategy`; `Altar` сам выбирает стратегию по `unit.unit_type` (INFANTRY → AttackBoost, ARCHER/CAVALRY → HealthRestore).
-- Взаимодействие реализовано через перегрузку операторов: `TreasureChest.__radd__`, `Trap.__rsub__`, `Altar.__rmul__`, `EnergySource.__rtruediv__` — юнит вызывает `unit + chest`, `unit - trap`, `unit * altar`, `unit / energy`, и объект применяет свою стратегию.
+### 1.3. Поддерживаемые действия
 
-**Преимущества:** поведение объекта отделено от объекта; легко добавить новый эффект (новая стратегия) и новый объект (новая комбинация оператора и стратегии).
+Каждому игровому действию соответствует связка «обработчик → команда → метод фасада → метод посредника».
 
-## 2.3 Легковес (Flyweight)
+| Действие | Обработчик | Команда | Метод фасада | Метод посредника |
+|---|---|---|---|---|
+| Создание юнита | `CreateHandler` | `CreateUnitCommand` | `create_unit` | `create_unit` |
+| Перемещение юнита | `MoveHandler` | `MoveUnitCommand` | `move_unit` | `move_unit` |
+| Атака | `AttackHandler` | `AttackCommand` | `attack` | `resolve_combat` |
+| Строительство здания | `BuildHandler` | `BuildCommand` | `build` | `build` |
+| Сбор ресурсов | `CollectHandler` | `CollectResourceCommand` | `collect_resourse` | `collect_resource` |
+| Распределение ресурсов | `DistributeHandler` | `DistributeResourceCommand` | `distribute_resourses` | `distribute_resource` |
+| Лечение | `HealHandler` | `HealCommand` | `heal` | `heal_unit` |
+| Создание юнита через казарму | `ProduceHandler` | `ProduceUnitCommand` | `produce_unit` | `produce_unit` |
+| Исследование технологии | `ResearchHandler` | `ResearchCommand` | `research` | `start_research` |
+| Показ статистики | `StatsHandler` | `StatsCommand` | `get_stats` | `stats` |
 
-**Где:** `unit_type_info.py`.
-
-**Как реализовано:**
-- `UnitTypeInfo._pool: Dict[UnitType, UnitTypeInfo]` — пул разделяемых объектов.
-- `get_info(unit_type)` возвращает уже существующий экземпляр; создание происходит один раз при инициализации (`tests.set_units_info()`).
-- Внутреннее (intrinsic) состояние — `max_health`, `base_armor`, `base_attack`, `base_speed`, `cost`, `type` — общее для всех юнитов данного типа.
-- Внешнее (extrinsic) состояние — `id`, `position`, `_current_health`, `_current_attack`, `_current_armor_bonus` — хранится в каждом `Unit`.
-
-**Дополнительно:** `RandomTerrainFactory` также держит один набор экземпляров `Plains/Forest/Swamp/Pathway`, а `Cell` оборачивает их в `TerrainProxy` (а при копировании — клонирует).
-
-**Преимущества:** экономия памяти при большом числе юнитов; единая точка изменения характеристик типа.
-
-## 2.4 Прокси (Proxy)
-
-**Где:** `terrain_proxy.py`.
-
-**Как реализовано:**
-- `TerrainProxy` реализует тот же интерфейс `Terrain` и хранит `_real_terrain`.
-- `is_passable()` и `symbol()` — простая делегация.
-- `get_speed_modifier()` — кэширование (`_cache[(«speed», unit_type)]`).
-- `get_armor_bonus()` — добавляет пехоте `+0.25` к базовому бонусу ландшафта.
-- `clone()` — создаёт новый прокси над `_real_terrain.clone()`.
-- Логирование каждого обращения.
-
-**Преимущества:** прозрачное расширение поведения без изменения `Terrain`; кэш; логи; возможность ленивой инициализации. `Cell` работает только с `TerrainProxy`, не зная о конкретном ландшафте.
+> Все обработчики и команды устроены одинаково: обработчик разбирает строку и создаёт команду, команда вызывает метод фасада. Ниже подробно разобраны `CreateHandler`/`CreateUnitCommand` и `MoveHandler`/`MoveUnitCommand` — остальные им аналогичны.
 
 ---
 
-# 3. Сценарии и результаты
+## 2. Паттерн «Фасад» (Facade)
 
-Все сценарии выполняет `GameController.run()`: `setup_map(12, 17, 35)` → создание базы и юнитов → движение → нейтральные объекты → уничтожение юнита.
+### Назначение
 
-## Сценарий 1. Инициализация карты
-`setup_map(12, 17, 35)`:
-- Проверки: `1 ≤ width ≤ 50`, `1 ≤ height ≤ 30`, `1 ≤ max_units ≤ width*height//2` (35 ≤ 102 ✔).
-- Создаётся матрица 17×12 клеток; в каждой — `TerrainProxy(RandomTerrainFactory.create())` и `RandomNeutralObjFactory.create()`.
-- Распределение ландшафта: Plains 70 %, Forest 15 %, Swamp 5 %, Pathway 10 %.
-- Распределение объектов: по 2 % на `EnergySource/Altar/Trap/TreasureChest` и 90 % — `None`.
+Предоставить простой единый интерфейс к сложной подсистеме. Клиентский код (команды) не работает напрямую с `UnitManager`, `TerrainMap`, `BuildingManager` и прочими классами — он видит только `GameFacade`.
 
-**Результат:** карта готова, в логе — «Карта инициализирована».
+### Реализация
 
-## Сценарий 2. Создание базы и юнитов
-`setup_base(200, 20, 1, (1,1))` + `spawn_unit("swordsman", (1,3))` + `spawn_unit("light_archer", (3,1))`:
-- `Base` кладётся в клетку `(1,1)` (`Cell.place_base`).
-- `spawn_unit` проверяет: клетка свободна (иначе `RuntimeError`), ландшафт проходим для типа (иначе `RuntimeError`).
-- `Base.create_unit` → `UnitFactory` → `Swordsman`/`LightArcher` (id 0 и 1).
-- `Unit.subscribe(TerrainMap)`; затем `notify(CreateEvent)` → `TerrainMap` ставит юнита в клетку.
-- `interact(unit.id)` — если на клетке был нейтральный объект, он сразу применяется.
-- Отрисовка карты (только в TTY).
+`GameFacade` (`game_facade.py`) принимает `GameMediator` в конструкторе и предоставляет по одному методу на каждое игровое действие. Помимо делегирования посреднику фасад добавляет единообразное поведение вокруг каждого вызова:
 
-**Результат:** в `_units` базы два юнита, оба стоят в клетках; в логе — «Создан swordsman на клетке (1, 3)», «Создан light_archer на клетке (3, 1)».
+- логирование выполненного действия;
+- вызов `update_buildings()` после каждого действия — так «тикает» игровое время для зданий (строительство, производство, исследования);
+- хранение результата последней статистики (`last_stats`, `clear_last_stats`).
 
-## Сценарий 3. Движение
-`move_unit(0, (2,4))`, `move_unit(1, (3,2))`:
-- Проверки: клетка свободна, ландшафт проходим, `dist(pos, target) ≤ unit.speed * terrain.get_speed_modifier(unit.unit_type)`.
-- `speed_modifier`: Plains 1.0, Forest 0.5, Swamp 0.3, Pathway 2.0.
-- `unit_cell.remove_unit()` → `unit.move(target)` → `target_cell.place_unit(unit)`.
-- `interact(unit.id)` — если на целевой клетке объект, применяется.
+Кроме того, фасад является точкой входа для ввода: метод `process_input` передаёт строку первому обработчику цепочки, который задаётся через `set_first_handler`.
 
-**Результат:** юнит 0 перемещён с `(1,3)` на `(2,4)`, юнит 1 — с `(3,1)` на `(3,2)`; в логе — «Юнит (id: 0) переместился …».
+### UML
 
-## Сценарий 4. Нейтральные объекты
-- `place_neutral_obj_at(Altar(), (3,3))` — `Cell.set_neutral`, перезаписывает случайный объект, если был.
-- `place_neutral_obj_at(Trap(DamageStrategy()), (4,2))`.
-- `move_unit(0, (3,3))` → в `interact` берётся `Altar`, применяется `Altar.__rmul__`: для INFANTRY — `AttackBoostStrategy` (+5 к атаке); `_strategy` временно сохраняется в `Altar._strategy`.
-- `move_unit(1, (4,2))` → `Trap.__rsub__`: `DamageStrategy` → `unit.take_damage(15)`; фактический урон `15 − armor`, публикуется `DamageEvent` (или `DestroyedEvent`, если здоровья не хватило).
-- Карта перерисовывается.
+```mermaid
+classDiagram
+    class GameFacade {
+        -GameMediator _mediator
+        -Handler _first_handler
+        -list _last_stats
+        +terrain_map
+        +last_stats
+        +clear_last_stats()
+        +set_first_handler(handler)
+        +create_unit(unit_type, pos)
+        +move_unit(unit_id, new_pos)
+        +attack(attacker_id, target_id)
+        +collect_resourse(unit_id, resource)
+        +heal(healler_id, target_id)
+        +build(building_type, pos)
+        +research()
+        +distribute_resourses(resource, amount, receiver)
+        +produce_unit(unit_type)
+        +get_stats(scope)
+        +process_input(input_string)
+    }
 
-**Результат:** юнит 0 получает +5 атаки; юнит 1 теряет часть здоровья; в логе — «Юнит (id: 0) использовал A», «Юнит (id: 1) получил N урона».
+    class GameMediator {
+        +create_unit(type, pos)
+        +move_unit(unit_id, new_pos)
+        +resolve_combat(attacker_id, target_id)
+        +collect_resource(unit_id, resource)
+        +heal_unit(healler_id, target_id)
+        +build(building_type, pos)
+        +start_research()
+        +distribute_resource(resource, amount, receiver_id)
+        +produce_unit(unit_type)
+        +stats(scope)
+        +update_buildings()
+    }
 
-## Сценарий 5. Уничтожение юнита с оповещением
-`self._base.get_unit(0).take_damage(200)`:
-- `actual = max(0, 200 − armor)`; здоровье обнуляется.
-- Публикуется `DestroyedEvent(id=0, damage=200, pos=(3,3), timestamp)`.
-- `Base.on_unit_event` → `remove_unit(0)`, `_count_units -= 1`.
-- `TerrainMap.on_unit_event` → `get_cell((3,3)).remove_unit()`.
-- Карта перерисовывается — юнита 0 больше нет.
+    class Command {
+        <<abstract>>
+        #GameFacade _facade
+        +execute()
+    }
 
-**Результат:** в логе — «Юнит (id: 0) погиб (урон: 200)», «База удалила юнита (id: 0)»; в `_units` базы остаётся только id 1.
+    class Handler {
+        <<abstract>>
+        #GameFacade _facade
+        +handle(cmd)
+    }
 
-## Итоговая картина состояния после `run()`
-| Объект | Состояние |
+    Command ..> GameFacade : использует
+    Handler ..> GameFacade : хранит ссылку
+    GameFacade --> GameMediator : делегирует
+    GameFacade --> Handler : первый в цепочке
+```
+
+### Что даёт фасад
+
+- Команды зависят от одного класса, а не от десятка подсистем — их код минимален (одна строка в `execute`).
+- Сквозное поведение (логирование, обновление зданий) сосредоточено в одном месте и не дублируется в командах.
+- Внутреннее устройство игры можно менять, не затрагивая слой ввода и команд.
+
+---
+
+## 3. Паттерн «Посредник» (Mediator)
+
+### Назначение
+
+Убрать прямые связи между взаимодействующими объектами и сосредоточить логику их взаимодействия в одном объекте. Подсистемы не знают друг о друге — всю координацию выполняет посредник.
+
+### Реализация
+
+`GameMediator` (`game_mediator.py`) владеет подсистемами и согласовывает их работу:
+
+| Подсистема | Ответственность |
 |---|---|
-| Карта | 12×17, случайный ландшафт, случайные нейтральные объекты |
-| База | (1,1), health 200, max_units 20, def_lvl 1, ресурсы могли пополниться при сборе сундуков |
-| Юнит 0 (swordsman) | уничтожен, удалён из базы и из клетки (3,3) |
-| Юнит 1 (light_archer) | жив, стоит в (4,2), возможно ранен `Trap`, атака могла быть усилена `Altar` (если тип совпал) |
-| Журнал `game.log` | все `DEBUG/ERROR` сообщения с временем, именем логгера и текстом |
-![alt text](images/image-10.png)
+| `TerrainMap` | клетки карты, ландшафт, размещение юнитов, зданий, базы и нейтральных объектов |
+| `UnitManager` | создание, хранение и удаление юнитов |
+| `BuildingManager` | строительство, казармы, лаборатории, производство |
+| `ResourceSystem` | глобальные запасы ресурсов (дерево, металл, золото) |
+| `CombatSystem` | расчёт урона |
+| `Base` | база игрока: здоровье, уровень, ресурсы |
+
+Примеры координации, которая не принадлежит ни одной подсистеме по отдельности:
+
+- **Перемещение юнита (`move_unit`)** — посредник берёт юнита у `UnitManager`, клетки у `TerrainMap`, проверяет занятость клетки и проходимость ландшафта, учитывает скорость с модификатором ландшафта, переставляет юнита между клетками и вызывает `interact`.
+- **Взаимодействие с нейтральным объектом (`interact`)** — при подборе сундука с сокровищами посредник начисляет золото через `notify_resource_collected`, которое обновляет и `ResourceSystem`, и `Base`.
+- **Бой (`resolve_combat`)** — `CombatSystem` считает урон, а посредник через `notify_combat_resolved` определяет, что юнит погиб, и убирает его с карты (`notify_unit_destroyed`).
+- **Исследование (`start_research`)** — лаборатория тратит ресурс, после чего посредник повышает уровень базы (`notify_research_completed`).
+- **Производство юнита (`produce_unit`)** — посредник ищет свободную клетку у казармы на карте, запрашивает юнит у `BuildingManager`, списывает стоимость, регистрирует юнит в `UnitManager` и размещает его на карте.
+
+Методы `notify_*` образуют интерфейс уведомлений посредника: через них события одной подсистемы приводят к реакции других.
+
+### UML
+
+```mermaid
+classDiagram
+    class GameMediator {
+        -Base _base
+        -TerrainMap _map
+        -UnitManager _unit_manager
+        -ResourceSystem _resource_system
+        -CombatSystem _combat_system
+        -BuildingManager _building_manager
+        +setup_map(width, height, max_units)
+        +setup_base(health, max_units, def_lvl, pos)
+        +interact(unit_id)
+        +create_unit(type, pos)
+        +move_unit(unit_id, new_pos)
+        +resolve_combat(attacker_id, target_id)
+        +collect_resource(unit_id, resource)
+        +heal_unit(healler_id, target_id)
+        +build(building_type, pos)
+        +start_research()
+        +distribute_resource(resource, amount, receiver_id)
+        +produce_unit(unit_type)
+        +stats(scope)
+        +update_buildings()
+        +notify_resource_collected(resource, amount)
+        +notify_unit_destroyed(unit_id)
+        +notify_base_destroyed()
+        +notify_combat_resolved(target_id)
+        +notify_building_completed(building_id)
+        +notify_research_completed()
+    }
+
+    class TerrainMap {
+        +get_cell(pos)
+        +place_unit_at(unit, pos)
+        +find_resource(pos, resource)
+        +find_free_cell(pos)
+    }
+    class UnitManager {
+        +units
+        +create_unit(type, pos)
+        +get_unit_by_id(id)
+        +add_unit(unit)
+        +remove_unit(id)
+    }
+    class BuildingManager {
+        +buildings
+        +build_building(type, pos)
+        +get_building_by_id(id)
+        +get_barracks()
+        +start_research()
+        +produce_unit(unit_type)
+        +remove_building(id)
+    }
+    class ResourceSystem {
+        +wood
+        +metal
+        +gold
+        +add_resources(resource, amount)
+        +spend_resources(resource, amount)
+        +get_resource(resource)
+    }
+    class CombatSystem {
+        +calculate_damage(attacker, target)
+    }
+    class Base {
+        +health
+        +position
+        +add_resources(resource, amount)
+        +level_up()
+    }
+
+    GameMediator o-- TerrainMap
+    GameMediator o-- UnitManager
+    GameMediator o-- BuildingManager
+    GameMediator o-- ResourceSystem
+    GameMediator o-- CombatSystem
+    GameMediator o-- Base
+```
+
+### Что даёт посредник
+
+- Подсистемы слабо связаны: `CombatSystem` ничего не знает о карте, `ResourceSystem` — о базе.
+- Сложные многошаговые сценарии (спавн, перемещение, бой, исследование) описаны в одном месте.
+- Добавление новой подсистемы затрагивает посредника, а не все существующие классы.
 
 ---
 
-# 4. Вывод
+## 4. Паттерн «Команда» (Command)
 
-- Архитектура модульная и соответствует принципам SOLID: у каждого класса одна ответственность, зависимости идут через абстракции (`Terrain`, `InteractionStrategy`, `Observer`/`Observable`).
-- Четыре паттерна реализованы явно и уместно:
-  - **Observer** разрывает связь `Unit` ↔ `Base`/`TerrainMap`;
-  - **Strategy** делает поведение нейтральных объектов заменяемым;
-  - **Flyweight** (`UnitTypeInfo._pool`) экономит память и централизует характеристики типов;
-  - **Proxy** (`TerrainProxy`) прозрачно добавляет кэш, логирование и бонус брони пехоте.
-- Механизм перегрузки операторов (`+`, `-`, `*`, `/`) даёт выразительный «синтаксис» взаимодействия: `unit + chest`, `unit - trap`, `unit * altar`, `unit / energy`.
-- Сценарии `GameController` покрывают ключевые ветки: создание, движение с проверками, взаимодействие, смерть с двумя наблюдателями.
+### Назначение
 
-**Замечания:**
-- `clone()` у нейтральных объектов и `RandomNeutralObjFactory` возвращают/копируют одни и те же экземпляры стратегий — при изменении состояния стратегии это скажется на всех объектах. Но в данной работе нейтральные объекты не имеют состояния, поскольку они просто дают некий бонус юнитам, поэтому это допустимо.
-- `RandomTerrainFactory.create()` возвращает один и тот же экземпляр ландшафта, а `TerrainProxy` его оборачивает — допустимо, так как `Terrain` неизменяем.
-- `_scenario_with_neutral_obj` вызывает `interact` внутри `move_unit`.
-- в работе нет летающих юнитов, но есть ландшафт `Forest` (лес), через который не могут пройти тяжелые юниты.
+Инкапсулировать запрос как объект. Параметры действия сохраняются в самой команде, а выполнение откладывается до вызова `execute()`. Создание команды отделено от её исполнения.
 
-**Общий итог:** проект демонстрирует корректное применение порождающих (фабрики) и поведенческих/структурных паттернов, обеспечивает расширяемость (новые типы юнитов, ландшафты, объекты и стратегии добавляются без правок существующего кода) и наблюдаемость через события.
+### Реализация
+
+- `Command` (`commands/command.py`) — абстрактный класс. Хранит ссылку на `GameFacade` (получатель, *Receiver*) и объявляет абстрактный метод `execute()`.
+- Конкретные команды хранят параметры запроса и в `execute()` вызывают соответствующий метод фасада:
+
+```python
+class MoveUnitCommand(Command):
+    def __init__(self, facade, unit_id, new_pos):
+        super().__init__(facade)
+        self._unit_id = unit_id
+        self._new_pos = new_pos
+
+    def execute(self):
+        self._facade.move_unit(self._unit_id, self._new_pos)
+```
+
+- Роль *Client* выполняют обработчики цепочки: они разбирают ввод и создают нужную команду.
+- Роль *Receiver* выполняет `GameFacade`.
+
+### UML
+
+```mermaid
+classDiagram
+    class Command {
+        <<abstract>>
+        #GameFacade _facade
+        +execute()*
+    }
+    class CreateUnitCommand {
+        -str _type
+        -tuple _pos
+        +execute()
+    }
+    class MoveUnitCommand {
+        -int _unit_id
+        -tuple _new_pos
+        +execute()
+    }
+    class AttackCommand {
+        -int _attacker_id
+        -int _target_id
+        +execute()
+    }
+    class BuildCommand {
+        +execute()
+    }
+    class CollectResourceCommand {
+        +execute()
+    }
+    class DistributeResourceCommand {
+        +execute()
+    }
+    class HealCommand {
+        +execute()
+    }
+    class ProduceUnitCommand {
+        +execute()
+    }
+    class ResearchCommand {
+        +execute()
+    }
+    class StatsCommand {
+        +execute()
+    }
+    class GameFacade {
+        +create_unit(unit_type, pos)
+        +move_unit(unit_id, new_pos)
+        +attack(attacker_id, target_id)
+        +build(building_type, pos)
+        +collect_resourse(unit_id, resource)
+        +distribute_resourses(resource, amount, receiver)
+        +heal(healler_id, target_id)
+        +produce_unit(unit_type)
+        +research()
+        +get_stats(scope)
+    }
+
+    Command <|-- CreateUnitCommand
+    Command <|-- MoveUnitCommand
+    Command <|-- AttackCommand
+    Command <|-- BuildCommand
+    Command <|-- CollectResourceCommand
+    Command <|-- DistributeResourceCommand
+    Command <|-- HealCommand
+    Command <|-- ProduceUnitCommand
+    Command <|-- ResearchCommand
+    Command <|-- StatsCommand
+    Command --> GameFacade : receiver
+```
+
+### Что даёт команда
+
+- Каждое действие — отдельный небольшой класс, добавление нового не меняет существующие (принцип открытости/закрытости).
+- Запрос можно создать в одном месте, а выполнить в другом; при необходимости команды легко складывать в очередь, журналировать или расширить операцией отмены.
+- Обработчики не знают, как именно выполняется действие, а фасад — откуда пришёл запрос.
+
+---
+
+## 5. Паттерн «Цепочка обязанностей» (Chain of Responsibility)
+
+### Назначение
+
+Передавать запрос по цепочке обработчиков, пока один из них не обработает его. Отправителю не нужно знать, какой именно обработчик отреагирует.
+
+### Реализация
+
+- `Handler` (`handlers/handler.py`) — базовый класс. Хранит ссылку на следующий обработчик (`_next`), метод `set_next()` возвращает переданный обработчик, поэтому цепочку можно собирать вызовами подряд. Метод `handle()` по умолчанию передаёт запрос дальше, а если следующего нет — возвращает `"Неизвестная команда"`.
+- Конкретные обработчики (`CreateHandler`, `MoveHandler` и др.) переопределяют `handle()`:
+  1. проверяют префикс команды (`cmd.startswith("create unit")`, `cmd.startswith("move unit")`);
+  2. если команда «их» — разбирают аргументы, при ошибке возвращают сообщение и пишут в лог;
+  3. при успешном разборе создают объект команды и вызывают `execute()`;
+  4. если команда чужая — вызывают `super().handle(cmd)`, передавая запрос дальше.
+
+Фрагмент `MoveHandler`:
+
+```python
+def handle(self, cmd: str) -> str:
+    if cmd.startswith("move unit"):
+        ...  # разбор «move unit <id> to <x>,<y>»
+        return MoveUnitCommand(self._facade, unit_id, pos).execute()
+    return super().handle(cmd)
+```
+
+Сборка цепочки:
+
+```python
+facade = GameFacade(GameMediator())
+create = CreateHandler(facade)
+move = MoveHandler(facade)
+# ... остальные обработчики
+
+create.set_next(move).set_next(...)   # set_next возвращает следующий элемент
+facade.set_first_handler(create)
+
+facade.process_input("move unit 1 to 3,4")
+```
+
+### UML
+
+```mermaid
+classDiagram
+    class Handler {
+        <<abstract>>
+        -Handler _next
+        #GameFacade _facade
+        +set_next(nxt) Handler
+        +handle(cmd) str
+    }
+    class CreateHandler {
+        +handle(cmd) str
+    }
+    class MoveHandler {
+        +handle(cmd) str
+    }
+    class AttackHandler {
+        +handle(cmd) str
+    }
+    class BuildHandler {
+        +handle(cmd) str
+    }
+    class CollectHandler {
+        +handle(cmd) str
+    }
+    class DistributeHandler {
+        +handle(cmd) str
+    }
+    class HealHandler {
+        +handle(cmd) str
+    }
+    class ProduceHandler {
+        +handle(cmd) str
+    }
+    class ResearchHandler {
+        +handle(cmd) str
+    }
+    class StatsHandler {
+        +handle(cmd) str
+    }
+    class GameFacade {
+        -Handler _first_handler
+        +set_first_handler(handler)
+        +process_input(input_string)
+    }
+
+    Handler <|-- CreateHandler
+    Handler <|-- MoveHandler
+    Handler <|-- AttackHandler
+    Handler <|-- BuildHandler
+    Handler <|-- CollectHandler
+    Handler <|-- DistributeHandler
+    Handler <|-- HealHandler
+    Handler <|-- ProduceHandler
+    Handler <|-- ResearchHandler
+    Handler <|-- StatsHandler
+    Handler o--> Handler : _next
+    GameFacade --> Handler : _first_handler
+```
+
+### Что даёт цепочка
+
+- Нет громоздкого `if/elif` для разбора ввода: каждый обработчик отвечает только за свою команду.
+- Новая команда добавляется созданием обработчика и включением его в цепочку.
+- Порядок и состав цепочки настраиваются при сборке, без изменения самих обработчиков.
+- Некорректный ввод и неизвестные команды обрабатываются единообразно.
+
+---
+
+## 6. Совместная работа паттернов
+
+Диаграмма последовательности для команды `move unit 1 to 3,4`:
+
+```mermaid
+sequenceDiagram
+    actor User as Пользователь
+    participant F as GameFacade
+    participant CH as CreateHandler
+    participant MH as MoveHandler
+    participant C as MoveUnitCommand
+    participant M as GameMediator
+    participant UM as UnitManager
+    participant TM as TerrainMap
+
+    User->>F: process_input("move unit 1 to 3,4")
+    F->>CH: handle(cmd)
+    Note over CH: префикс «create unit» не подходит
+    CH->>MH: super().handle(cmd)
+    Note over MH: префикс «move unit» подходит,<br/>аргументы разобраны
+    MH->>C: создание MoveUnitCommand(facade, 1, (3, 4))
+    MH->>C: execute()
+    C->>F: move_unit(1, (3, 4))
+    F->>M: move_unit(1, (3, 4))
+    M->>UM: get_unit_by_id(1)
+    M->>TM: get_cell(позиции)
+    Note over M: проверка занятости клетки,<br/>проходимости ландшафта и скорости
+    M->>TM: перенос юнита между клетками
+    M->>M: interact(1)
+    F->>M: update_buildings()
+    F-->>User: результат
+```
+
+Распределение ответственности:
+
+| Вопрос | Кто отвечает |
+|---|---|
+| Какая это команда и корректны ли аргументы? | Цепочка обработчиков |
+| Что нужно сделать? | Объект команды |
+| Какой простой интерфейс у игры? | Фасад |
+| Как подсистемы согласованно выполняют действие? | Посредник |
+
+Ошибки игровой логики (занятая клетка, непроходимый ландшафт, нехватка скорости или ресурсов) выбрасываются посредником как `RuntimeError` и поднимаются через фасад и команду до слоя ввода.
+
+---
+
+## 7. Демонстрация сценариев
+
+Необходимые сценарии демонстрируются **непосредственным вводом команд** в консоль. Все сценарии протестированы и работают.
+
+Примеры формата команд:
+
+```text
+create unit <тип_юнита> at <x>,<y>
+move unit <id_юнита> to <x>,<y>
+```
+
+Пример сеанса:
+
+```text
+> create unit archer at 2,3
+> move unit 1 to 3,4
+```
+
+Для остальных действий (атака, строительство зданий, сбор ресурсов, распределение ресурсов, лечение, создание юнитов через казарму, исследование технологии, показ статистики) формат ввода аналогичен: ключевые слова команды, затем аргументы. Неверные аргументы приводят к сообщению об ошибке, неизвестная команда — к ответу «Неизвестная команда».
+
+---
+
+## 8. Итоги
+
+- **Фасад** скрывает сложную игровую логику за простым интерфейсом и добавляет сквозное поведение.
+- **Посредник** держит подсистемы независимыми и собирает сложные сценарии в одном месте.
+- **Команда** превращает каждое действие в самостоятельный объект.
+- **Цепочка обязанностей** отделяет разбор ввода от остальной логики и позволяет расширять набор команд без правки существующего кода.
+
+Вместе они образуют расширяемую архитектуру: для нового игрового действия достаточно добавить метод посредника и фасада, класс команды и обработчик, подключив его в цепочку.
