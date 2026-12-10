@@ -102,7 +102,7 @@ class TerrainMap:
                 cx, cy = x + dx, y + dy
                 if self._in_bounds((cx, cy)):
                     cell = self.get_cell((cx, cy))
-                    if cell.is_free:
+                    if cell.is_unit_free():
                         return (cx, cy)
         return None
 

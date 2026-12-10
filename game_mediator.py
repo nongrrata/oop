@@ -79,6 +79,7 @@ class GameMediator:
             raise RuntimeError(f"{unit.get_type()} не может пройти через {cell.terrain.symbol}")
         self._map.place_unit_at(unit, unit.position)
         self.interact(unit.id)
+        self.update_buildings()
 
     def move_unit(self, unit_id: int, new_pos: tuple[int, int]):
         unit = self._unit_manager.get_unit_by_id(unit_id)
@@ -101,18 +102,21 @@ class GameMediator:
         target_cell.place_unit(unit)
         self.interact(unit_id)
         self._logger.debug("Юнит (id: %d) переместился с (%d, %d) на (%d, %d)", unit_id, unit_cell.position[0], unit_cell.position[1], new_pos[0], new_pos[1])
+        self.update_buildings()
 
     def resolve_combat(self, attacker_id: int, target_id: int):
         attacker = self._unit_manager.get_unit_by_id(attacker_id)
         target = self._unit_manager.get_unit_by_id(target_id)
         self._combat_system.calculate_damage(attacker, target)
         self.notify_combat_resolved(target_id)
+        self.update_buildings()
 
     def collect_resource(self, unit_id: int, resource: str):
         unit = self._unit_manager.get_unit_by_id(unit_id)
         resource_pos = self._map.find_resource(unit.position, resource)
         self.move_unit(unit_id, resource_pos)
         self.notify_resource_collected(resource, self._map.get_cell(resource_pos).terrain.spend_resource())
+        self.update_buildings()
 
     def heal_unit(self, healler_id: int | None, target_id: int):
         target = self._unit_manager.get_unit_by_id(target_id)
@@ -130,6 +134,7 @@ class GameMediator:
             target.heal()
         else:
             raise RuntimeError("MedicArcher может лечить только 1 раз")
+        self.update_buildings()
 
     def build(self, building_type: str, pos: tuple[int, int]):
         building = self._building_manager.build_building(BuildingType(building_type), pos)
@@ -139,16 +144,19 @@ class GameMediator:
             self._building_manager.remove_building(building.id)
             raise RuntimeError("Клетка занята")
         self._map.get_cell(building.position).place_building(building)
+        self.update_buildings()
 
     def start_research(self):
         laboratory = self._building_manager.start_research()
         laboratory.spend_resource(50)
         self.notify_research_completed()
+        self.update_buildings()
 
     def distribute_resource(self, resource: str, amount: int, receiver_id: int):
         self._resource_system.spend_resources(resource, amount)
         receiver = self._building_manager.get_building_by_id(receiver_id)
         receiver.get_resource(amount)
+        self.update_buildings()
 
     def produce_unit(self, unit_type: str):
         barracks = self._building_manager.get_barracks()
@@ -174,9 +182,11 @@ class GameMediator:
             self.interact(unit.id)
         else:
             raise RuntimeError("Невозможно создать юнита (нет места)")
+        self.update_buildings()
 
     def stats(self, scope: str):
         res = []
+        self.update_buildings()
         if StatsScopes(scope) is StatsScopes.UNITS:
             for unit in self._unit_manager.units.values():
                 res.append(f"id: {unit.id}, type: {unit.get_type()}, health: {unit.health}/{unit.max_health}, armor: {unit.armor}, \
