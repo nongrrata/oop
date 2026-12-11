@@ -19,9 +19,9 @@ from handlers.distribute_res_handler import DistributeHandler
 from game_loop import GameLoop
 
 def set_units_info():
-    UnitTypeInfo._pool[UnitType.INFANTRY] = UnitTypeInfo(Health(100), Armor(10), Attack(20), 9.0, 15, UnitType.INFANTRY)
-    UnitTypeInfo._pool[UnitType.ARCHER] = UnitTypeInfo(Health(75), Armor(10), Attack(25), 8.0, 10, UnitType.ARCHER)
-    UnitTypeInfo._pool[UnitType.CAVALRY] = UnitTypeInfo(Health(125), Armor(5), Attack(15), 10.0, 35, UnitType.CAVALRY)
+    UnitTypeInfo._pool[UnitType.INFANTRY] = UnitTypeInfo(Health(100), Armor(10), Attack(20), 13.0, 15, UnitType.INFANTRY)
+    UnitTypeInfo._pool[UnitType.ARCHER] = UnitTypeInfo(Health(75), Armor(10), Attack(25), 12.0, 10, UnitType.ARCHER)
+    UnitTypeInfo._pool[UnitType.CAVALRY] = UnitTypeInfo(Health(125), Armor(5), Attack(15), 15.0, 35, UnitType.CAVALRY)
 
 def setup_logging():
     root = logging.getLogger()
