@@ -1,8 +1,8 @@
 from resources_types import Resources
-import logging
+from game_logging import ILogger, NullLogger
 
 class Base:
-    def __init__(self, health: int, max_units: int, max_buildings: int, def_lvl: int, position: tuple[int, int]):
+    def __init__(self, health: int, def_lvl: int, position: tuple[int, int], logger: ILogger | None = None):
         self._health = health
         self._def_lvl = def_lvl
         self._resources: dict[str, int] = {
@@ -11,28 +11,35 @@ class Base:
             Resources.GOLD.value: 0
         }
         self._position = position
-        self._logger = logging.getLogger(__name__)
         self._is_disposed = False
+        self._game_logger: ILogger = logger if logger is not None else NullLogger()
+
+    def __str__(self) -> str:
+        return (f"Base(hp={self._health}, def_lvl={self._def_lvl}, pos={self._position}, "
+                f"wood={self._resources[Resources.WOOD.value]}, metal={self._resources[Resources.METAL.value]}, "
+                f"gold={self._resources[Resources.GOLD.value]})")
 
     @property
     def position(self) -> tuple[int, int]: return self._position
 
     def level_up(self):
         self._def_lvl += 1
+        self._game_logger.info("BASE", f"Уровень защиты базы повышен до {self._def_lvl}")
 
     def dispose(self):
         if self._is_disposed:
             return
         self._is_disposed = True
         self._count_units = 0
-        self._logger.debug("База удалена")
+        self._game_logger.info("BASE", "База удалена")
 
     def take_damage(self, raw_damage: int):
         actual = (1.0 - self._def_lvl * 0.1) * raw_damage
         self._health -= actual
+        self._game_logger.info("BASE", f"База получила урон {actual}, hp {max(self._health, 0)}")
         if self._health <= 0:
             self._health = 0
-            self._logger.debug("База получила смертельный урон: %d", raw_damage)
+            self._game_logger.alert("BASE", "База уничтожена")
             self.dispose()
         return actual
 
@@ -40,6 +47,7 @@ class Base:
         if amount <= 0:
             raise ValueError("Величина ресурсов должна быть положительной")
         self._resources[resource] += amount
+        self._game_logger.info("BASE", f"База получила {amount} {resource}")
 
     def symbol(self):
         return "∆"

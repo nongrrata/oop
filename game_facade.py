@@ -1,11 +1,11 @@
 from game_mediator import GameMediator
-import logging
+from game_logging import LoggingProxy
 
 class GameFacade:
-    def __init__(self, mediator: GameMediator):
+    def __init__(self, mediator: GameMediator, logger: LoggingProxy | None = None):
         self._mediator = mediator
+        self._game_logger: LoggingProxy = logger if logger is not None else LoggingProxy()
         self._first_handler = None
-        self._logger = logging.getLogger(__name__)
         self._last_stats: list[str] | None = None
 
     @property
@@ -23,44 +23,48 @@ class GameFacade:
 
     def create_unit(self, unit_type: str, pos: tuple[int, int]):
         self._mediator.create_unit(unit_type, pos)
-        self._logger.debug("Юнит %s создан", unit_type)
 
     def move_unit(self, unit_id: int, new_pos: tuple[int, int]):
         self._mediator.move_unit(unit_id, new_pos)
-        self._logger.debug("Юнит перемещен")
 
     def attack(self, attacker_id: int, target_id: int):
         self._mediator.resolve_combat(attacker_id, target_id)
-        self._logger.debug("Юнит %d нанес урон по юниту %d", attacker_id, target_id)
 
     def collect_resourse(self, unit_id: int, resource: str):
         self._mediator.collect_resource(unit_id, resource)
-        self._logger.debug("Юнит %d собрал %s", unit_id, resource)
 
     def heal(self, healler_id: int | None, target_id: int):
         self._mediator.heal_unit(healler_id, target_id)
-        self._logger.debug("Юнит %d вылечен", target_id)
 
     def build(self, building_type: str, pos: tuple[int, int]):
         self._mediator.build(building_type, pos)
-        self._logger.debug("%s построен", building_type)
 
     def research(self):
         self._mediator.start_research()
-        self._logger.debug("Иccледование завершено")
 
     def distribute_resourses(self, resource: str, amount: int, receiver: str):
         self._mediator.distribute_resource(resource, amount, receiver)
-        self._logger.debug("%d %s отдано зданию", amount, resource)
 
     def produce_unit(self, unit_type: str):
         self._mediator.produce_unit(unit_type)
-        self._logger.debug("Казарма создала %s", unit_type)
 
     def get_stats(self, scope: str) -> list[str]:
         self._last_stats = self._mediator.stats(scope)
-        self._logger.debug("Запрошена статистика")
         return self._last_stats
 
+    def set_logger(self, kind: str, path: str | None = None) -> str:
+        return self._game_logger.set_logger_from_string(kind, path)
+
+    def set_format(self, kind: str) -> str:
+        return self._game_logger.set_formatter_from_string(kind)
+
+    def close_logger(self):
+        self._game_logger.close()
+
     def process_input(self, input_string: str):
-        return self._first_handler.handle(input_string)
+        self._game_logger.info("USER", f"команда: {input_string}")
+        try:
+            return self._first_handler.handle(input_string)
+        except Exception as error:
+            self._game_logger.error("USER", f"'{input_string}' завершилась ошибкой: {error}")
+            raise

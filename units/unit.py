@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from units.unit_type_info import UnitTypeInfo
 from copy import copy
-import logging
+from game_logging import ILogger, NullLogger
 
 class Unit(ABC):
     _next_id = 0
@@ -19,7 +19,13 @@ class Unit(ABC):
         self._current_attack = info._base_attack.value
         self._current_armor_bonus = 0
         self._position = (x, y)
-        self._logger = logging.getLogger(__name__)
+        self._game_logger: ILogger = NullLogger()
+
+    def set_logger(self, logger: ILogger):
+        self._game_logger = logger
+
+    def __str__(self) -> str:
+        return f"Unit(id={self._id}, type={self.get_type()}, hp={self._current_health}/{self.max_health}, pos={self._position})"
 
     @property
     def cost(self): return self._info._cost
@@ -41,9 +47,6 @@ class Unit(ABC):
 
     @property
     def position(self): return self._position
-
-    @property
-    def current_order(self): return self._current_order
 
     @property
     def id(self): return self._id
@@ -68,13 +71,19 @@ class Unit(ABC):
         pass
 
     def move(self, new_pos: tuple[int, int]):
+        old_pos = self._position
         self._position = new_pos
+        self._game_logger.info(f"UNIT:{self._id}", f"{self.get_type()} переместился {old_pos} -> {new_pos}")
 
     def take_damage(self, raw_damage: int):
         actual = max(0, raw_damage - self.armor)
         self._current_health -= actual
         if self._current_health < 0:
             self._current_health = 0
+        source = f"UNIT:{self._id}"
+        self._game_logger.info(source, f"{self.get_type()} получил урон {actual}, hp {self._current_health}/{self.max_health}")
+        if self._current_health == 0:
+            self._game_logger.alert(source, f"{self.get_type()} уничтожен")
         return actual
 
     def is_alive(self) -> bool:

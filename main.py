@@ -2,8 +2,6 @@ from units.unit_type_info import UnitTypeInfo, UnitType
 from attributes.health import Health
 from attributes.attack import Attack
 from attributes.armor import Armor
-import logging
-import logging.handlers
 from game_facade import GameFacade
 from game_mediator import GameMediator
 from handlers.create_handler import CreateHandler
@@ -16,32 +14,15 @@ from handlers.produce_handler import ProduceHandler
 from handlers.research_handler import ResearchHandler
 from handlers.stats_handler import StatsHandler
 from handlers.distribute_res_handler import DistributeHandler
+from handlers.set_logger_handler import SetLoggerHandler
+from handlers.set_format_handler import SetFormatHandler
+from game_logging import LoggingProxy, NullLogger, TextFormatter
 from game_loop import GameLoop
 
 def set_units_info():
     UnitTypeInfo._pool[UnitType.INFANTRY] = UnitTypeInfo(Health(100), Armor(10), Attack(20), 13.0, 15, UnitType.INFANTRY)
     UnitTypeInfo._pool[UnitType.ARCHER] = UnitTypeInfo(Health(75), Armor(10), Attack(25), 12.0, 10, UnitType.ARCHER)
     UnitTypeInfo._pool[UnitType.CAVALRY] = UnitTypeInfo(Health(125), Armor(5), Attack(15), 15.0, 35, UnitType.CAVALRY)
-
-def setup_logging():
-    root = logging.getLogger()
-
-    if root.handlers:
-        return
-
-    formatter = logging.Formatter(
-        "%(asctime)s | %(name)s | %(message)s",
-        datefmt="%H:%M:%S",
-    )
-
-    file = logging.handlers.RotatingFileHandler(
-        "game.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8"
-    )
-    file.setFormatter(formatter)
-    file.setLevel(logging.DEBUG)
-
-    root.setLevel(logging.DEBUG)
-    root.addHandler(file)
 
 def build_chain(facade: GameFacade):
     create = CreateHandler(facade)
@@ -54,27 +35,32 @@ def build_chain(facade: GameFacade):
     research = ResearchHandler(facade)
     stats = StatsHandler(facade)
     distribute = DistributeHandler(facade)
+    set_logger = SetLoggerHandler(facade)
+    set_format = SetFormatHandler(facade)
 
     create.set_next(attack).set_next(build).set_next(collect).set_next(heal).set_next(move) \
-    .set_next(produce).set_next(research).set_next(stats).set_next(distribute)
+    .set_next(produce).set_next(research).set_next(stats).set_next(distribute).set_next(set_logger).set_next(set_format)
 
     return create
 
 def build_game() -> GameFacade:
-    mediator = GameMediator()
+    logger = LoggingProxy(NullLogger(), TextFormatter())
+    mediator = GameMediator(logger)
     mediator.setup_map(12, 17, 35)
-    mediator.setup_base(200, 20, 1, (1, 1))
-    facade = GameFacade(mediator)
+    mediator.setup_base(200, 1, (1, 1))
+    facade = GameFacade(mediator, logger)
     first_handler = build_chain(facade)
     facade.set_first_handler(first_handler)
     return facade
 
-if __name__ == "__main__":
-    setup_logging()
-    logger = logging.getLogger(__name__)
-    logger.debug("Запуск...")
-
+def main():
     set_units_info()
     facade = build_game()
     loop = GameLoop(facade, facade.terrain_map)
-    loop.run()
+    try:
+        loop.run()
+    finally:
+        facade.close_logger()
+
+if __name__ == "__main__":
+    main()

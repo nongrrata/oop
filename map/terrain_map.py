@@ -3,9 +3,8 @@ from terrains.terrain_factories import RandomTerrainFactory
 from terrains.terrain_proxy import TerrainProxy
 from neutral_object import NeutralObject
 from neutral_obj_factories import RandomNeutralObjFactory
-from resources_types import Resources
-import logging
 import sys
+from game_logging import ILogger
 
 class TerrainMapIterator:
     def __init__(self, terrain_map: "TerrainMap"):
@@ -44,7 +43,6 @@ class TerrainMap:
             for i in range(1, width + 1)]
             for j in range(1, height + 1)
         ]
-        self._logger = logging.getLogger(__name__)
 
     def _in_bounds(self, pos) -> bool:
         x, y = pos
@@ -55,6 +53,13 @@ class TerrainMap:
             raise ValueError("Вне поля")
         x, y = pos
         return self._cells[y - 1][x - 1]
+
+    def set_logger(self, logger: ILogger):
+        for row in self._cells:
+            for cell in row:
+                cell.terrain.set_logger(logger)
+                if cell.neutral is not None:
+                    cell.neutral.set_logger(logger)
 
     def place_unit_at(self, unit, pos):
         self.get_cell(pos).place_unit(unit)
@@ -119,7 +124,6 @@ class TerrainMap:
                     new_cell._neutral = cell.neutral.clone()
                 if cell.building is not None:
                     new_cell._building = cell.building.clone()
-        self._logger.debug("Карта скопирована")
         return new_terrain_map
 
     @property

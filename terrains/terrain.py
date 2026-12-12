@@ -2,11 +2,17 @@ from abc import ABC, abstractmethod
 from units.unit_type_info import UnitType
 from copy import copy
 from resources_types import Resources
+from game_logging import ILogger, NullLogger
 
 class Terrain(ABC):
+    _game_logger: ILogger = NullLogger()
+
     def __init__(self, resource_amount: int, resource: Resources | None):
         self._resource = resource
         self._resource_amount = resource_amount
+
+    def set_logger(self, logger: ILogger):
+        self._game_logger = logger
 
     @property
     def resource(self) -> Resources | None: return self._resource
@@ -18,6 +24,7 @@ class Terrain(ABC):
         amount = 25
         if self.resource is not None and not self.is_empty():
             self._resource_amount -= amount 
+            self._game_logger.info("ENV", f"{type(self).__name__}: добыто {amount} {self.resource.value}, осталось {self._resource_amount}")
         return amount
 
     @abstractmethod

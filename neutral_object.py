@@ -3,10 +3,22 @@ from units.unit import Unit
 from units.unit_type_info import UnitType
 from strategies import InteractionStrategy, AttackBoostStrategy, HealthRestoreStrategy
 from copy import copy
+from game_logging import ILogger, NullLogger
 
 class NeutralObject(ABC):
+    _game_logger: ILogger = NullLogger()
+
     def __init__(self, strategy: "InteractionStrategy" = None):
         self._strategy = strategy
+
+    def set_logger(self, logger: ILogger):
+        self._game_logger = logger
+
+    def _log_interaction(self, unit: Unit):
+        self._game_logger.info("ENV", f"{type(self).__name__} '{self.symbol()}' применён к юниту {unit.id} (hp {unit.health}/{unit.max_health}, attack {unit.attack})")
+
+    def __str__(self) -> str:
+        return f"{type(self).__name__}(symbol={self.symbol()})"
 
     @abstractmethod
     def interact(self, unit: Unit):
@@ -25,7 +37,9 @@ class TreasureChest(NeutralObject):
         return unit
 
     def interact(self, unit):
-        return unit + self
+        result = unit + self
+        self._log_interaction(unit)
+        return result
 
     def symbol(self):
         return "$"
@@ -36,7 +50,9 @@ class Trap(NeutralObject):
         return unit
 
     def interact(self, unit):
-        return unit - self
+        result = unit - self
+        self._log_interaction(unit)
+        return result
 
     def symbol(self):
         return "_"
@@ -55,7 +71,9 @@ class Altar(NeutralObject):
         return unit
 
     def interact(self, unit):
-        return unit * self
+        result = unit * self
+        self._log_interaction(unit)
+        return result
 
     def symbol(self):
         return "&"
@@ -66,7 +84,9 @@ class EnergySource(NeutralObject):
         return unit
 
     def interact(self, unit):
-        return unit / self
+        result = unit / self
+        self._log_interaction(unit)
+        return result
 
     def symbol(self):
         return "+"
