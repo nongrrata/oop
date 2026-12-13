@@ -1,13 +1,13 @@
-# Консольная стратегия: паттерны «Фасад», «Посредник», «Команда» и «Цепочка обязанностей»
+# Подсистема логирования: паттерны «Адаптер» и «Прокси»
 
-Проект — консольная игра-стратегия: карта с ландшафтом, база, юниты, здания, ресурсы, бой. Управление происходит вводом текстовых команд. В работе показано совместное применение четырёх поведенческих и структурных паттернов проектирования:
+К консольной стратегии добавлена подсистема логирования игровых событий. Пользователь выбирает, куда писать лог (отдельное окно терминала, файл или никуда) и в каком формате (текст, JSON, CSV), прямо во время игры командами `set_logger` и `set_format`. В работе применены два структурных паттерна:
 
 | Паттерн | Тип | Где реализован | Роль в проекте |
 |---|---|---|---|
-| Фасад (Facade) | структурный | `GameFacade` | единая точка входа в игровую логику для клиента |
-| Посредник (Mediator) | поведенческий | `GameMediator` | координация подсистем (юниты, здания, ресурсы, бой, карта, база) |
-| Команда (Command) | поведенческий | `Command` и наследники | инкапсуляция игрового действия в объект |
-| Цепочка обязанностей (Chain of Responsibility) | поведенческий | `Handler` и наследники | разбор строки ввода и выбор нужной команды |
+| Адаптер (Adapter) | структурный | `TextFormatter`, `JsonFormatter`, `CsvFormatter` | приводят событие `LogEvent` и API стандартных модулей `json` и `csv` к единому интерфейсу `ILogFormatter` |
+| Прокси (Proxy) | структурный | `LoggingProxy` | единая точка входа для логов: подменяет логгер и формат на лету, пока игровые классы держат одну и ту же ссылку |
+
+Вспомогательно используются «Нулевой объект» (`NullLogger`) и фабричная функция `create_formatter`.
 
 ---
 
@@ -15,561 +15,517 @@
 
 ### 1.1. Общая схема
 
-Ввод пользователя проходит через четыре слоя. Каждый слой отвечает за своё и ничего не знает о деталях следующих.
+Игровые классы создают событие и отдают его прокси. Прокси передаёт его текущему логгеру, логгер форматирует событие форматтером и пишет в приёмник.
 
 ```mermaid
 flowchart LR
-    U([Пользователь<br/>строка ввода]) --> F1[GameFacade<br/>process_input]
-    F1 --> H[Цепочка обработчиков<br/>Handler]
-    H -->|создаёт| C[Command]
-    C -->|execute| F2[GameFacade<br/>методы действий]
-    F2 --> M[GameMediator]
-    M --> UM[UnitManager]
-    M --> BM[BuildingManager]
-    M --> RS[ResourceSystem]
-    M --> CS[CombatSystem]
-    M --> TM[TerrainMap]
-    M --> B[Base]
+    G["Игровые классы<br/>GameFacade, GameMediator,<br/>Unit, Base, CombatSystem,<br/>NeutralObject, Terrain"] -->|"info / alert / error<br/>(LogEvent)"| P[LoggingProxy]
+    P -->|log| L{Текущий логгер}
+    L --> N[NullLogger<br/>ничего не пишет]
+    L --> C[ConsoleLogger]
+    L --> F[FileLogger]
+    C -->|print| W["Отдельное окно<br/>терминала (FIFO)"]
+    F -->|"with open(...)"| D[(Файл)]
+    FM[ILogFormatter<br/>Text / Json / Csv] -.->|format| C
+    FM -.->|format| F
+    P -.->|"set_formatter<br/>(передаёт формат)"| FM
 ```
 
-Слои:
-
-1. **Слой ввода (Chain of Responsibility)** — `Handler` и его наследники. Получают строку, проверяют, «их» ли это команда, разбирают и валидируют аргументы.
-2. **Слой действий (Command)** — `Command` и наследники. Хранят параметры запроса и вызывают нужный метод фасада.
-3. **Слой интерфейса к логике (Facade)** — `GameFacade`. Предоставляет простой набор операций (`create_unit`, `move_unit`, `attack` и т.д.), логирует их и после каждого действия обновляет здания.
-4. **Слой координации (Mediator)** — `GameMediator`. Содержит правила взаимодействия подсистем между собой.
-
-### 1.2. Структура каталогов (фрагмент)
-
-```
-.
-├── base.py                   # Base — база игрока
-├── game_mediator.py          # GameMediator
-├── game_facade.py            # GameFacade
-├── stats_scopes.py           # StatsScopes (UNITS, BUILDINGS, RESOURCES, ALL)
-├── neutral_object.py         # нейтральные объекты (TreasureChest и др.)
-├── commands/
-│   ├── command.py            # Command (абстрактная)
-│   ├── create_unit_command.py
-│   ├── move_unit_command.py
-│   └── ...                   # остальные команды
-├── handlers/
-│   ├── handler.py            # Handler (абстрактный)
-│   ├── create_handler.py
-│   ├── move_handler.py
-│   └── ...                   # остальные обработчики
-├── systems/                  # UnitManager, ResourceSystem, CombatSystem, BuildingManager
-├── map/                      # TerrainMap и клетки
-├── units/                    # юниты (в т.ч. MedicArcher)
-└── buildings/                # здания (BuildingType, госпиталь, казарма, лаборатория)
-```
-
-### 1.3. Поддерживаемые действия
-
-Каждому игровому действию соответствует связка «обработчик → команда → метод фасада → метод посредника».
-
-| Действие | Обработчик | Команда | Метод фасада | Метод посредника |
-|---|---|---|---|---|
-| Создание юнита | `CreateHandler` | `CreateUnitCommand` | `create_unit` | `create_unit` |
-| Перемещение юнита | `MoveHandler` | `MoveUnitCommand` | `move_unit` | `move_unit` |
-| Атака | `AttackHandler` | `AttackCommand` | `attack` | `resolve_combat` |
-| Строительство здания | `BuildHandler` | `BuildCommand` | `build` | `build` |
-| Сбор ресурсов | `CollectHandler` | `CollectResourceCommand` | `collect_resourse` | `collect_resource` |
-| Распределение ресурсов | `DistributeHandler` | `DistributeResourceCommand` | `distribute_resourses` | `distribute_resource` |
-| Лечение | `HealHandler` | `HealCommand` | `heal` | `heal_unit` |
-| Создание юнита через казарму | `ProduceHandler` | `ProduceUnitCommand` | `produce_unit` | `produce_unit` |
-| Исследование технологии | `ResearchHandler` | `ResearchCommand` | `research` | `start_research` |
-| Показ статистики | `StatsHandler` | `StatsCommand` | `get_stats` | `stats` |
-
-> Все обработчики и команды устроены одинаково: обработчик разбирает строку и создаёт команду, команда вызывает метод фасада. Ниже подробно разобраны `CreateHandler`/`CreateUnitCommand` и `MoveHandler`/`MoveUnitCommand` — остальные им аналогичны.
-
----
-
-## 2. Паттерн «Фасад» (Facade)
-
-### Назначение
-
-Предоставить простой единый интерфейс к сложной подсистеме. Клиентский код (команды) не работает напрямую с `UnitManager`, `TerrainMap`, `BuildingManager` и прочими классами — он видит только `GameFacade`.
-
-### Реализация
-
-`GameFacade` (`game_facade.py`) принимает `GameMediator` в конструкторе и предоставляет по одному методу на каждое игровое действие. Помимо делегирования посреднику фасад добавляет единообразное поведение вокруг каждого вызова:
-
-- логирование выполненного действия;
-- вызов `update_buildings()` после каждого действия — так «тикает» игровое время для зданий (строительство, производство, исследования);
-- хранение результата последней статистики (`last_stats`, `clear_last_stats`).
-
-Кроме того, фасад является точкой входа для ввода: метод `process_input` передаёт строку первому обработчику цепочки, который задаётся через `set_first_handler`.
-
-### UML
+Команды управления проходят по существующей цепочке обязанностей и меняют состояние прокси:
 
 ```mermaid
-classDiagram
-    class GameFacade {
-        -GameMediator _mediator
-        -Handler _first_handler
-        -list _last_stats
-        +terrain_map
-        +last_stats
-        +clear_last_stats()
-        +set_first_handler(handler)
-        +create_unit(unit_type, pos)
-        +move_unit(unit_id, new_pos)
-        +attack(attacker_id, target_id)
-        +collect_resourse(unit_id, resource)
-        +heal(healler_id, target_id)
-        +build(building_type, pos)
-        +research()
-        +distribute_resourses(resource, amount, receiver)
-        +produce_unit(unit_type)
-        +get_stats(scope)
-        +process_input(input_string)
-    }
-
-    class GameMediator {
-        +create_unit(type, pos)
-        +move_unit(unit_id, new_pos)
-        +resolve_combat(attacker_id, target_id)
-        +collect_resource(unit_id, resource)
-        +heal_unit(healler_id, target_id)
-        +build(building_type, pos)
-        +start_research()
-        +distribute_resource(resource, amount, receiver_id)
-        +produce_unit(unit_type)
-        +stats(scope)
-        +update_buildings()
-    }
-
-    class Command {
-        <<abstract>>
-        #GameFacade _facade
-        +execute()
-    }
-
-    class Handler {
-        <<abstract>>
-        #GameFacade _facade
-        +handle(cmd)
-    }
-
-    Command ..> GameFacade : использует
-    Handler ..> GameFacade : хранит ссылку
-    GameFacade --> GameMediator : делегирует
-    GameFacade --> Handler : первый в цепочке
+flowchart LR
+    U([set_logger / set_format]) --> H[Цепочка Handler]
+    H --> SH[SetLoggerHandler<br/>SetFormatHandler]
+    SH --> SC[SetLoggerCommand<br/>SetFormatCommand]
+    SC --> F[GameFacade<br/>set_logger / set_format]
+    F --> P[LoggingProxy<br/>set_logger_from_string<br/>set_formatter_from_string]
 ```
 
-### Что даёт фасад
+### 1.2. Структура каталогов (новое и изменённое)
 
-- Команды зависят от одного класса, а не от десятка подсистем — их код минимален (одна строка в `execute`).
-- Сквозное поведение (логирование, обновление зданий) сосредоточено в одном месте и не дублируется в командах.
-- Внутреннее устройство игры можно менять, не затрагивая слой ввода и команд.
+```
+game_logging/                  # новый пакет (имя logging занято стандартной библиотекой)
+├── __init__.py                # публичные имена пакета
+├── log_event.py               # LogLevel, LogEvent
+├── interfaces.py              # ILogger, ILogFormatter
+├── formatters.py              # TextFormatter, JsonFormatter, CsvFormatter, create_formatter
+├── loggers.py                 # NullLogger, ConsoleLogger, FileLogger
+├── terminal.py                # TerminalWindow, ConsoleUnavailableError
+├── proxy.py                   # LoggingProxy
+├── serialization.py           # parse_unit, parse_base, parse_neutral
+└── scenarios.py               # демонстрационные сценарии 1-4
+commands/set_logger_command.py, commands/set_format_command.py
+handlers/set_logger_handler.py, handlers/set_format_handler.py
 
----
+изменены (только добавлены вызовы логирования):
+main.py, game_facade.py, game_mediator.py, base.py, units/unit.py,
+systems/combat_system.py, systems/unit_manager.py, neutral_object.py,
+terrains/terrain.py, terrains/terrain_proxy.py, map/terrain_map.py
+```
 
-## 3. Паттерн «Посредник» (Mediator)
+### 1.3. Команды управления
 
-### Назначение
-
-Убрать прямые связи между взаимодействующими объектами и сосредоточить логику их взаимодействия в одном объекте. Подсистемы не знают друг о друге — всю координацию выполняет посредник.
-
-### Реализация
-
-`GameMediator` (`game_mediator.py`) владеет подсистемами и согласовывает их работу:
-
-| Подсистема | Ответственность |
+| Команда | Действие |
 |---|---|
-| `TerrainMap` | клетки карты, ландшафт, размещение юнитов, зданий, базы и нейтральных объектов |
-| `UnitManager` | создание, хранение и удаление юнитов |
-| `BuildingManager` | строительство, казармы, лаборатории, производство |
-| `ResourceSystem` | глобальные запасы ресурсов (дерево, металл, золото) |
-| `CombatSystem` | расчёт урона |
-| `Base` | база игрока: здоровье, уровень, ресурсы |
+| `set_logger console` | лог в отдельное окно терминала |
+| `set_logger file <путь>` | лог в файл (одна запись на строку) |
+| `set_logger null` | логирование выключено |
+| `set_format text` / `json` / `csv` | формат записей |
 
-Примеры координации, которая не принадлежит ни одной подсистеме по отдельности:
+При ошибке (неизвестный тип, нет пути, нет графической сессии для окна) бросается исключение, игра показывает его в панели, а прежний логгер остаётся.
 
-- **Перемещение юнита (`move_unit`)** — посредник берёт юнита у `UnitManager`, клетки у `TerrainMap`, проверяет занятость клетки и проходимость ландшафта, учитывает скорость с модификатором ландшафта, переставляет юнита между клетками и вызывает `interact`.
-- **Взаимодействие с нейтральным объектом (`interact`)** — при подборе сундука с сокровищами посредник начисляет золото через `notify_resource_collected`, которое обновляет и `ResourceSystem`, и `Base`.
-- **Бой (`resolve_combat`)** — `CombatSystem` считает урон, а посредник через `notify_combat_resolved` определяет, что юнит погиб, и убирает его с карты (`notify_unit_destroyed`).
-- **Исследование (`start_research`)** — лаборатория тратит ресурс, после чего посредник повышает уровень базы (`notify_research_completed`).
-- **Производство юнита (`produce_unit`)** — посредник ищет свободную клетку у казармы на карте, запрашивает юнит у `BuildingManager`, списывает стоимость, регистрирует юнит в `UnitManager` и размещает его на карте.
+### 1.4. Что и откуда логируется
 
-Методы `notify_*` образуют интерфейс уведомлений посредника: через них события одной подсистемы приводят к реакции других.
+| Источник (`source`) | Где в коде | Уровни |
+|---|---|---|
+| `USER` | `GameFacade.process_input`: введённая команда и ошибка её выполнения | INFO, ERROR |
+| `UNIT:<id>` | `Unit.move`, `Unit.take_damage`, `GameMediator.resolve_combat` (факт атаки) | INFO, ALERT при гибели |
+| `BASE` | `GameMediator` (`setup_base`, `create_unit`, `produce_unit`, `build`, `start_research`), `Base` (`level_up`, `add_resources`, `take_damage`, `dispose`) | INFO, ALERT при гибели базы |
+| `COMBAT` | `CombatSystem.calculate_damage` | INFO, ALERT при уничтожении цели |
+| `ENV` | `NeutralObject.interact` (все четыре объекта), `Terrain.spend_resource`, `GameMediator.setup_map` | INFO |
 
-### UML
+Примеры одной и той же записи во всех форматах:
+
+```
+[2026-12-12T10:25:59] [ALERT] [COMBAT] юнит 8 (spearman) уничтожен юнитом 7
+{"timestamp": "2026-12-12T10:25:59", "level": "ALERT", "source": "COMBAT", "message": "юнит 8 (spearman) уничтожен юнитом 7"}
+2026-12-12T10:25:59;ALERT;COMBAT;юнит 8 (spearman) уничтожен юнитом 7
+```
+
+---
+
+## 2. UML-диаграммы
+
+### 2.1. Ядро подсистемы логирования
+
+Имена полей на диаграммах даны в терминах задания (`formatter_`, `currentLogger_`, `path_`), в коде это `_formatter`, `_current_logger`, `_path`.
 
 ```mermaid
 classDiagram
-    class GameMediator {
-        -Base _base
-        -TerrainMap _map
-        -UnitManager _unit_manager
-        -ResourceSystem _resource_system
-        -CombatSystem _combat_system
-        -BuildingManager _building_manager
-        +setup_map(width, height, max_units)
-        +setup_base(health, max_units, def_lvl, pos)
-        +interact(unit_id)
-        +create_unit(type, pos)
-        +move_unit(unit_id, new_pos)
-        +resolve_combat(attacker_id, target_id)
-        +collect_resource(unit_id, resource)
-        +heal_unit(healler_id, target_id)
-        +build(building_type, pos)
-        +start_research()
-        +distribute_resource(resource, amount, receiver_id)
-        +produce_unit(unit_type)
-        +stats(scope)
-        +update_buildings()
-        +notify_resource_collected(resource, amount)
-        +notify_unit_destroyed(unit_id)
-        +notify_base_destroyed()
-        +notify_combat_resolved(target_id)
-        +notify_building_completed(building_id)
-        +notify_research_completed()
+    class LogLevel {
+        <<enumeration>>
+        DEBUG
+        INFO
+        ALERT
+        ERROR
+    }
+    class LogEvent {
+        <<frozen dataclass>>
+        +str timestamp
+        +LogLevel level
+        +str source
+        +str message
+        +get_current_timestamp()$ str
+        +create(level, source, message)$ LogEvent
+    }
+    class ILogFormatter {
+        <<interface>>
+        +format(event) str
+    }
+    class TextFormatter {
+        +format(event) str
+    }
+    class JsonFormatter {
+        +format(event) str
+    }
+    class CsvFormatter {
+        +format(event) str
+    }
+    class ILogger {
+        <<interface>>
+        +log(event)*
+        +set_formatter(formatter)*
+        +close()
+        +debug(source, message)
+        +info(source, message)
+        +alert(source, message)
+        +error(source, message)
+    }
+    class NullLogger {
+        +log(event)
+        +set_formatter(formatter)
+    }
+    class ConsoleLogger {
+        -formatter_ ILogFormatter
+        -window_ TerminalWindow
+        +log(event)
+        +set_formatter(formatter)
+        +close()
+    }
+    class FileLogger {
+        -path_ str
+        -formatter_ ILogFormatter
+        +log(event)
+        +set_formatter(formatter)
+    }
+    class TerminalWindow {
+        +stream
+        +close()
+    }
+    class LoggingProxy {
+        -currentLogger_ ILogger
+        -formatter_ ILogFormatter
+        +log(event)
+        +set_logger(logger)
+        +set_formatter(formatter)
+        +set_logger_from_string(kind, path) str
+        +set_formatter_from_string(kind) str
+        +close()
     }
 
-    class TerrainMap {
-        +get_cell(pos)
-        +place_unit_at(unit, pos)
-        +find_resource(pos, resource)
-        +find_free_cell(pos)
+    LogEvent --> LogLevel
+    ILogFormatter <|.. TextFormatter
+    ILogFormatter <|.. JsonFormatter
+    ILogFormatter <|.. CsvFormatter
+    ILogger <|.. NullLogger
+    ILogger <|.. ConsoleLogger
+    ILogger <|.. FileLogger
+    ILogger <|.. LoggingProxy
+    ConsoleLogger --> TerminalWindow : пишет через print
+    ConsoleLogger o--> ILogFormatter
+    FileLogger o--> ILogFormatter
+    LoggingProxy o--> ILogger : currentLogger_
+    LoggingProxy o--> ILogFormatter : formatter_
+    ILogger ..> LogEvent
+    ILogFormatter ..> LogEvent
+```
+
+### 2.2. Интеграция в игровые классы
+
+Каждый игровой класс держит ссылку на один и тот же `LoggingProxy` (поле `_game_logger`) и вызывает `info`, `alert` или `error`. Существующие связи классов проекта на диаграмме опущены.
+
+```mermaid
+classDiagram
+    class LoggingProxy
+    class GameFacade {
+        -_game_logger LoggingProxy
+        +set_logger(kind, path) str
+        +set_format(kind) str
+        +close_logger()
+        +process_input(text)
+    }
+    class GameMediator {
+        -_game_logger ILogger
     }
     class UnitManager {
-        +units
-        +create_unit(type, pos)
-        +get_unit_by_id(id)
-        +add_unit(unit)
-        +remove_unit(id)
+        -_game_logger ILogger
     }
-    class BuildingManager {
-        +buildings
-        +build_building(type, pos)
-        +get_building_by_id(id)
-        +get_barracks()
-        +start_research()
-        +produce_unit(unit_type)
-        +remove_building(id)
-    }
-    class ResourceSystem {
-        +wood
-        +metal
-        +gold
-        +add_resources(resource, amount)
-        +spend_resources(resource, amount)
-        +get_resource(resource)
-    }
-    class CombatSystem {
-        +calculate_damage(attacker, target)
+    class Unit {
+        -_game_logger ILogger
+        +set_logger(logger)
+        +__str__() str
     }
     class Base {
-        +health
-        +position
-        +add_resources(resource, amount)
-        +level_up()
+        -_game_logger ILogger
+        +__str__() str
     }
-
-    GameMediator o-- TerrainMap
-    GameMediator o-- UnitManager
-    GameMediator o-- BuildingManager
-    GameMediator o-- ResourceSystem
-    GameMediator o-- CombatSystem
-    GameMediator o-- Base
-```
-
-### Что даёт посредник
-
-- Подсистемы слабо связаны: `CombatSystem` ничего не знает о карте, `ResourceSystem` — о базе.
-- Сложные многошаговые сценарии (спавн, перемещение, бой, исследование) описаны в одном месте.
-- Добавление новой подсистемы затрагивает посредника, а не все существующие классы.
-
----
-
-## 4. Паттерн «Команда» (Command)
-
-### Назначение
-
-Инкапсулировать запрос как объект. Параметры действия сохраняются в самой команде, а выполнение откладывается до вызова `execute()`. Создание команды отделено от её исполнения.
-
-### Реализация
-
-- `Command` (`commands/command.py`) — абстрактный класс. Хранит ссылку на `GameFacade` (получатель, *Receiver*) и объявляет абстрактный метод `execute()`.
-- Конкретные команды хранят параметры запроса и в `execute()` вызывают соответствующий метод фасада:
-
-```python
-class MoveUnitCommand(Command):
-    def __init__(self, facade, unit_id, new_pos):
-        super().__init__(facade)
-        self._unit_id = unit_id
-        self._new_pos = new_pos
-
-    def execute(self):
-        self._facade.move_unit(self._unit_id, self._new_pos)
-```
-
-- Роль *Client* выполняют обработчики цепочки: они разбирают ввод и создают нужную команду.
-- Роль *Receiver* выполняет `GameFacade`.
-
-### UML
-
-```mermaid
-classDiagram
-    class Command {
-        <<abstract>>
-        #GameFacade _facade
-        +execute()*
+    class CombatSystem {
+        -_game_logger ILogger
     }
-    class CreateUnitCommand {
-        -str _type
-        -tuple _pos
-        +execute()
+    class TerrainMap {
+        +set_logger(logger)
     }
-    class MoveUnitCommand {
-        -int _unit_id
-        -tuple _new_pos
-        +execute()
+    class TerrainProxy {
+        +set_logger(logger)
     }
-    class AttackCommand {
-        -int _attacker_id
-        -int _target_id
-        +execute()
+    class Terrain {
+        -_game_logger ILogger
+        +set_logger(logger)
     }
-    class BuildCommand {
-        +execute()
+    class NeutralObject {
+        -_game_logger ILogger
+        +set_logger(logger)
+        +__str__() str
     }
-    class CollectResourceCommand {
-        +execute()
-    }
-    class DistributeResourceCommand {
-        +execute()
-    }
-    class HealCommand {
-        +execute()
-    }
-    class ProduceUnitCommand {
-        +execute()
-    }
-    class ResearchCommand {
-        +execute()
-    }
-    class StatsCommand {
-        +execute()
-    }
-    class GameFacade {
-        +create_unit(unit_type, pos)
-        +move_unit(unit_id, new_pos)
-        +attack(attacker_id, target_id)
-        +build(building_type, pos)
-        +collect_resourse(unit_id, resource)
-        +distribute_resourses(resource, amount, receiver)
-        +heal(healler_id, target_id)
-        +produce_unit(unit_type)
-        +research()
-        +get_stats(scope)
-    }
-
-    Command <|-- CreateUnitCommand
-    Command <|-- MoveUnitCommand
-    Command <|-- AttackCommand
-    Command <|-- BuildCommand
-    Command <|-- CollectResourceCommand
-    Command <|-- DistributeResourceCommand
-    Command <|-- HealCommand
-    Command <|-- ProduceUnitCommand
-    Command <|-- ResearchCommand
-    Command <|-- StatsCommand
-    Command --> GameFacade : receiver
-```
-
-### Что даёт команда
-
-- Каждое действие — отдельный небольшой класс, добавление нового не меняет существующие (принцип открытости/закрытости).
-- Запрос можно создать в одном месте, а выполнить в другом; при необходимости команды легко складывать в очередь, журналировать или расширить операцией отмены.
-- Обработчики не знают, как именно выполняется действие, а фасад — откуда пришёл запрос.
-
----
-
-## 5. Паттерн «Цепочка обязанностей» (Chain of Responsibility)
-
-### Назначение
-
-Передавать запрос по цепочке обработчиков, пока один из них не обработает его. Отправителю не нужно знать, какой именно обработчик отреагирует.
-
-### Реализация
-
-- `Handler` (`handlers/handler.py`) — базовый класс. Хранит ссылку на следующий обработчик (`_next`), метод `set_next()` возвращает переданный обработчик, поэтому цепочку можно собирать вызовами подряд. Метод `handle()` по умолчанию передаёт запрос дальше, а если следующего нет — возвращает `"Неизвестная команда"`.
-- Конкретные обработчики (`CreateHandler`, `MoveHandler` и др.) переопределяют `handle()`:
-  1. проверяют префикс команды (`cmd.startswith("create unit")`, `cmd.startswith("move unit")`);
-  2. если команда «их» — разбирают аргументы, при ошибке возвращают сообщение и пишут в лог;
-  3. при успешном разборе создают объект команды и вызывают `execute()`;
-  4. если команда чужая — вызывают `super().handle(cmd)`, передавая запрос дальше.
-
-Фрагмент `MoveHandler`:
-
-```python
-def handle(self, cmd: str) -> str:
-    if cmd.startswith("move unit"):
-        ...  # разбор «move unit <id> to <x>,<y>»
-        return MoveUnitCommand(self._facade, unit_id, pos).execute()
-    return super().handle(cmd)
-```
-
-Сборка цепочки:
-
-```python
-facade = GameFacade(GameMediator())
-create = CreateHandler(facade)
-move = MoveHandler(facade)
-# ... остальные обработчики
-
-create.set_next(move).set_next(...)   # set_next возвращает следующий элемент
-facade.set_first_handler(create)
-
-facade.process_input("move unit 1 to 3,4")
-```
-
-### UML
-
-```mermaid
-classDiagram
     class Handler {
         <<abstract>>
-        -Handler _next
-        #GameFacade _facade
-        +set_next(nxt) Handler
         +handle(cmd) str
     }
-    class CreateHandler {
-        +handle(cmd) str
+    class SetLoggerHandler
+    class SetFormatHandler
+    class Command {
+        <<abstract>>
+        +execute()
     }
-    class MoveHandler {
-        +handle(cmd) str
-    }
-    class AttackHandler {
-        +handle(cmd) str
-    }
-    class BuildHandler {
-        +handle(cmd) str
-    }
-    class CollectHandler {
-        +handle(cmd) str
-    }
-    class DistributeHandler {
-        +handle(cmd) str
-    }
-    class HealHandler {
-        +handle(cmd) str
-    }
-    class ProduceHandler {
-        +handle(cmd) str
-    }
-    class ResearchHandler {
-        +handle(cmd) str
-    }
-    class StatsHandler {
-        +handle(cmd) str
-    }
-    class GameFacade {
-        -Handler _first_handler
-        +set_first_handler(handler)
-        +process_input(input_string)
-    }
+    class SetLoggerCommand
+    class SetFormatCommand
 
-    Handler <|-- CreateHandler
-    Handler <|-- MoveHandler
-    Handler <|-- AttackHandler
-    Handler <|-- BuildHandler
-    Handler <|-- CollectHandler
-    Handler <|-- DistributeHandler
-    Handler <|-- HealHandler
-    Handler <|-- ProduceHandler
-    Handler <|-- ResearchHandler
-    Handler <|-- StatsHandler
-    Handler o--> Handler : _next
-    GameFacade --> Handler : _first_handler
+    GameFacade o--> LoggingProxy
+    GameFacade --> GameMediator
+    GameMediator o--> LoggingProxy : передаёт ссылку
+    GameMediator *--> UnitManager
+    GameMediator *--> CombatSystem
+    GameMediator *--> Base
+    GameMediator --> TerrainMap
+    UnitManager --> Unit : set_logger
+    TerrainMap --> TerrainProxy : set_logger
+    TerrainMap --> NeutralObject : set_logger
+    TerrainProxy --> Terrain : set_logger (делегирует)
+    Handler <|-- SetLoggerHandler
+    Handler <|-- SetFormatHandler
+    Command <|-- SetLoggerCommand
+    Command <|-- SetFormatCommand
+    SetLoggerHandler ..> SetLoggerCommand : создаёт
+    SetFormatHandler ..> SetFormatCommand : создаёт
+    SetLoggerCommand --> GameFacade
+    SetFormatCommand --> GameFacade
 ```
 
-### Что даёт цепочка
-
-- Нет громоздкого `if/elif` для разбора ввода: каждый обработчик отвечает только за свою команду.
-- Новая команда добавляется созданием обработчика и включением его в цепочку.
-- Порядок и состав цепочки настраиваются при сборке, без изменения самих обработчиков.
-- Некорректный ввод и неизвестные команды обрабатываются единообразно.
-
----
-
-## 6. Совместная работа паттернов
-
-Диаграмма последовательности для команды `move unit 1 to 3,4`:
+### 2.3. Прохождение события
 
 ```mermaid
 sequenceDiagram
-    actor User as Пользователь
+    participant U as Unit
+    participant P as LoggingProxy
+    participant L as ConsoleLogger
+    participant F as JsonFormatter
+    participant W as Окно терминала
+    U->>P: info("UNIT:1", "swordsman переместился ...")
+    Note over P: info() создаёт LogEvent<br/>и вызывает log(event)
+    P->>L: log(event)
+    L->>F: format(event)
+    F-->>L: JSON-строка
+    L->>W: print(строка, file=window.stream)
+```
+
+### 2.4. Смена логгера на лету
+
+```mermaid
+sequenceDiagram
+    actor U as Пользователь
+    participant H as SetLoggerHandler
+    participant C as SetLoggerCommand
     participant F as GameFacade
-    participant CH as CreateHandler
-    participant MH as MoveHandler
-    participant C as MoveUnitCommand
-    participant M as GameMediator
-    participant UM as UnitManager
-    participant TM as TerrainMap
-
-    User->>F: process_input("move unit 1 to 3,4")
-    F->>CH: handle(cmd)
-    Note over CH: префикс «create unit» не подходит
-    CH->>MH: super().handle(cmd)
-    Note over MH: префикс «move unit» подходит,<br/>аргументы разобраны
-    MH->>C: создание MoveUnitCommand(facade, 1, (3, 4))
-    MH->>C: execute()
-    C->>F: move_unit(1, (3, 4))
-    F->>M: move_unit(1, (3, 4))
-    M->>UM: get_unit_by_id(1)
-    M->>TM: get_cell(позиции)
-    Note over M: проверка занятости клетки,<br/>проходимости ландшафта и скорости
-    M->>TM: перенос юнита между клетками
-    M->>M: interact(1)
-    F->>M: update_buildings()
-    F-->>User: результат
+    participant P as LoggingProxy
+    participant Old as Старый логгер
+    participant New as ConsoleLogger
+    U->>H: set_logger console
+    H->>C: SetLoggerCommand(facade, "console", None).execute()
+    C->>F: set_logger("console", None)
+    F->>P: set_logger_from_string("console")
+    P->>New: создаёт (открывается окно терминала)
+    P->>New: set_formatter(formatter_)
+    P->>Old: close()
+    Note over P: currentLogger_ = New<br/>ссылка у всех клиентов прежняя
 ```
 
-Распределение ответственности:
+---
 
-| Вопрос | Кто отвечает |
+## 3. Паттерн «Адаптер» (Adapter)
+
+### Назначение
+
+Адаптер приводит интерфейс одного класса к интерфейсу, который ожидает клиент. Подсистеме нужно записывать одно и то же событие в разных форматах, а готовые инструменты для этого (`json.dumps`, `csv.writer`) имеют свои интерфейсы: они принимают словарь или список полей, а не `LogEvent`. Форматтеры скрывают эти различия за единым `ILogFormatter.format(event) -> str`.
+
+### Реализация
+
+| Роль | Класс |
 |---|---|
-| Какая это команда и корректны ли аргументы? | Цепочка обработчиков |
-| Что нужно сделать? | Объект команды |
-| Какой простой интерфейс у игры? | Фасад |
-| Как подсистемы согласованно выполняют действие? | Посредник |
+| Целевой интерфейс (Target) | `ILogFormatter` |
+| Клиент (Client) | `ConsoleLogger`, `FileLogger` |
+| Адаптируемое (Adaptee) | событие `LogEvent`, модули `json` и `csv` |
+| Адаптеры (Adapter) | `TextFormatter`, `JsonFormatter`, `CsvFormatter` |
 
-Ошибки игровой логики (занятая клетка, непроходимый ландшафт, нехватка скорости или ресурсов) выбрасываются посредником как `RuntimeError` и поднимаются через фасад и команду до слоя ввода.
+```python
+class JsonFormatter(ILogFormatter):
+    def format(self, event: LogEvent) -> str:
+        return json.dumps(
+            {"timestamp": event.timestamp, "level": event.level.value,
+             "source": event.source, "message": event.message},
+            ensure_ascii=False,
+        )
+
+class CsvFormatter(ILogFormatter):
+    def format(self, event: LogEvent) -> str:
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, delimiter=";", lineterminator="")
+        writer.writerow([event.timestamp, event.level.value,
+                         self._clean(event.source), self._clean(event.message)])
+        return buffer.getvalue()
+```
+
+- `JsonFormatter` превращает `LogEvent` в словарь для `json.dumps`, который сам экранирует кавычки, обратные слеши и управляющие символы в `source` и `message`.
+- `CsvFormatter` превращает `LogEvent` в список полей и поток, которые ждёт `csv.writer`. Перед записью `;` и переводы строк в `source` и `message` заменяются пробелами.
+- `TextFormatter` собирает строку f-строкой. Адаптируемого API у него нет, он входит в ту же иерархию ради единообразия: логгер не знает, какой именно формат ему передали.
+
+Нужный адаптер создаёт фабричная функция `create_formatter("text" | "json" | "csv")`, для неизвестного формата она бросает `ValueError`.
+
+### UML
+
+```mermaid
+classDiagram
+    class ConsoleLogger {
+        -formatter_ ILogFormatter
+    }
+    class FileLogger {
+        -formatter_ ILogFormatter
+    }
+    class ILogFormatter {
+        <<Target>>
+        +format(event) str
+    }
+    class TextFormatter {
+        <<Adapter>>
+    }
+    class JsonFormatter {
+        <<Adapter>>
+    }
+    class CsvFormatter {
+        <<Adapter>>
+    }
+    class json {
+        <<Adaptee>>
+        +dumps(dict) str
+    }
+    class csv {
+        <<Adaptee>>
+        +writer(stream)
+    }
+    class LogEvent
+
+    ConsoleLogger --> ILogFormatter
+    FileLogger --> ILogFormatter
+    ILogFormatter <|.. TextFormatter
+    ILogFormatter <|.. JsonFormatter
+    ILogFormatter <|.. CsvFormatter
+    JsonFormatter ..> json : использует
+    CsvFormatter ..> csv : использует
+    ILogFormatter ..> LogEvent
+```
+
+### Что даёт адаптер
+
+- Логгеры не зависят от конкретного формата: смена формата не требует правок в `ConsoleLogger` и `FileLogger`.
+- Новый формат добавляется новым классом и одной строкой в `create_formatter`.
+- Детали экранирования (JSON, CSV) собраны в одном месте.
 
 ---
 
-## 7. Демонстрация сценариев
+## 4. Паттерн «Прокси» (Proxy)
 
-Необходимые сценарии демонстрируются **непосредственным вводом команд** в консоль. Все сценарии протестированы и работают.
+### Назначение
 
-Примеры формата команд:
+Прокси реализует тот же интерфейс, что и реальный объект, и стоит перед ним, управляя доступом. Игровые классы получают ссылку на `LoggingProxy` один раз при создании. Куда и в каком формате на самом деле идёт лог, решает прокси, и это можно менять во время игры, не трогая клиентов.
 
-```text
-create unit <тип_юнита> at <x>,<y>
-move unit <id_юнита> to <x>,<y>
+### Реализация
+
+| Роль | Класс |
+|---|---|
+| Общий интерфейс (Subject) | `ILogger` |
+| Реальные объекты (RealSubject) | `NullLogger`, `ConsoleLogger`, `FileLogger` |
+| Прокси (Proxy) | `LoggingProxy` |
+| Клиенты (Client) | `GameFacade`, `GameMediator`, `Unit`, `Base`, `CombatSystem`, `NeutralObject`, `Terrain` |
+
+Прокси хранит текущий логгер (`currentLogger_`) и формат (`formatter_`) и делает то, чего не умеют реальные логгеры:
+
+| Возможность | Как реализована |
+|---|---|
+| Подмена логгера на лету | `set_logger(logger)` меняет `currentLogger_` внутри прокси, поэтому все клиенты сразу пишут в новый логгер |
+| Подмена формата на лету | `set_formatter(formatter)` сохраняет формат и передаёт его в текущий логгер |
+| Формат переживает смену логгера | при `set_logger` новому логгеру передаётся сохранённый `formatter_` |
+| Освобождение ресурсов | старый логгер получает `close()`: закрывается окно терминала |
+| Управление строкой | `set_logger_from_string("console" / "file <путь>" / "null")` и `set_formatter_from_string(...)` для команд пользователя |
+| Безопасная смена | при ошибке создания логгера исключение уходит наверх, а `currentLogger_` не меняется |
+
+```python
+def set_logger(self, logger: ILogger) -> None:
+    logger.set_formatter(self._formatter)
+    old = self._current_logger
+    self._current_logger = logger
+    if old is not logger:
+        old.close()
+
+def log(self, event: LogEvent) -> None:
+    self._current_logger.log(event)
 ```
 
-Пример сеанса:
+По типу это умный прокси с подменяемым объектом: он не просто пересылает вызов, а управляет временем жизни и настройкой реального логгера. `NullLogger` (нулевой объект) нужен, чтобы у прокси и клиентов всегда был валидный логгер и не требовались проверки на `None`.
 
-```text
-> create unit archer at 2,3
-> move unit 1 to 3,4
+### UML
+
+```mermaid
+classDiagram
+    class Client {
+        <<GameFacade, Unit, Base, ...>>
+        -_game_logger
+    }
+    class ILogger {
+        <<Subject>>
+        +log(event)
+        +set_formatter(formatter)
+        +close()
+    }
+    class LoggingProxy {
+        <<Proxy>>
+        -currentLogger_ ILogger
+        -formatter_ ILogFormatter
+        +log(event)
+        +set_logger(logger)
+        +set_formatter(formatter)
+        +set_logger_from_string(kind, path)
+        +set_formatter_from_string(kind)
+    }
+    class NullLogger {
+        <<RealSubject>>
+    }
+    class ConsoleLogger {
+        <<RealSubject>>
+    }
+    class FileLogger {
+        <<RealSubject>>
+    }
+
+    Client --> ILogger
+    ILogger <|.. LoggingProxy
+    ILogger <|.. NullLogger
+    ILogger <|.. ConsoleLogger
+    ILogger <|.. FileLogger
+    LoggingProxy o--> ILogger : делегирует currentLogger_
 ```
 
-Для остальных действий (атака, строительство зданий, сбор ресурсов, распределение ресурсов, лечение, создание юнитов через казарму, исследование технологии, показ статистики) формат ввода аналогичен: ключевые слова команды, затем аргументы. Неверные аргументы приводят к сообщению об ошибке, неизвестная команда — к ответу «Неизвестная команда».
+### Что даёт прокси
+
+- Клиенты не знают, куда идёт лог, и не меняются при смене логгера.
+- Пользователь управляет логированием командами без перезапуска игры.
+- Один объект отвечает за конфигурацию, поэтому формат и логгер не расходятся.
 
 ---
 
-## 8. Итоги
+## 5. Отдельное окно терминала для консоли
 
-- **Фасад** скрывает сложную игровую логику за простым интерфейсом и добавляет сквозное поведение.
-- **Посредник** держит подсистемы независимыми и собирает сложные сценарии в одном месте.
-- **Команда** превращает каждое действие в самостоятельный объект.
-- **Цепочка обязанностей** отделяет разбор ввода от остальной логики и позволяет расширять набор команд без правки существующего кода.
+Игра перерисовывает экран каждые 30 мс (`\033[H`), поэтому обычный `print()` в тот же терминал сразу затёрся бы. `ConsoleLogger` пишет в отдельное окно:
 
-Вместе они образуют расширяемую архитектуру: для нового игрового действия достаточно добавить метод посредника и фасада, класс команды и обработчик, подключив его в цепочку.
+1. `TerminalWindow` создаёт временный именованный канал (FIFO) и запускает окно терминала с командой `cat <канал>`. На macOS это Terminal.app (`osascript`).
+2. Конец записи открывается неблокирующим, затем `ConsoleLogger` пишет через обычный `print(..., file=window.stream, flush=True)`.
+3. Если окно закрыли (`BrokenPipeError`) или канал переполнен, события пропускаются, игра не блокируется. Повторный `set_logger console` открывает новое окно.
+4. `close()` закрывает канал: `cat` получает конец файла, окно закрывается само, временная папка удаляется.
+
+Без графической сессии или без найденного терминала создание `ConsoleLogger` бросает `ConsoleUnavailableError`. Новое окно может забрать фокус, тогда нужно вернуться в окно игры.
+
+---
+
+## 6. Python: ссылки, копии и время жизни
+
+- **Одна ссылка на всех.** `LoggingProxy` создаётся один раз в `build_game()` и передаётся по ссылке. Смена логгера меняет состояние внутри прокси (мутация), а не перепривязывает имя у клиентов, поэтому её видят все.
+- **Логгер не копируется.** `ILogger` определяет `__copy__` и `__deepcopy__`, которые возвращают тот же объект. После `copy.deepcopy(units)` копии юнитов продолжают писать в общий логгер, а открытое окно и файл не дублируются.
+- **Неизменяемое событие.** `LogEvent` это `frozen dataclass`: его безопасно передавать по ссылке без копирования.
+- **Ресурсы.** `FileLogger` открывает файл на каждую запись через `with open(..., encoding="utf-8")`, поэтому файл закрывается и при исключении. Окно терминала закрывает `close()`, который вызывает прокси при смене логгера и `main()` в блоке `finally`. `__del__` не используется.
+- **Строковое представление.** У `Unit`, `Base` и `NeutralObject` есть `__str__`, обратный разбор делают отдельные функции `parse_unit`, `parse_base`, `parse_neutral` из `serialization.py` (они возвращают неизменяемые снимки).
+
+---
+
+## 7. Запуск и проверка
+
+```bash
+python main.py                        # игра; в игре: set_logger console, set_format json, ...
+python -m game_logging.scenarios      # сценарии 1-4
+```
+
+| Сценарий | Команды |
+|---|---|
+| 1. Консоль, текст | `set_logger console`, `set_format text`, `create unit swordsman at 3,3`, `move unit <id> to 5,5`, `attack unit <id> target <id>` |
+| 2. Файл, JSON | `set_format json`, `set_logger file game_log.json`, `build barracks at 6,6` |
+| 3. Выключить и включить | `set_logger null`, `create unit swordsman at 7,7`, `set_logger console`, `stats` |
+| 4. Смена формата на лету | `set_format csv`, `collect unit <id> wood`, `set_format text`, `collect unit <id> wood |
+

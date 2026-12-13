@@ -16,7 +16,7 @@ class ILogger(ABC):
         pass
 
     def close(self) -> None:
-        """Освобождает ресурсы логгера. По умолчанию ресурсов нет."""
+        """освобождает ресурсы логгера"""
 
     def debug(self, source: str, message: str) -> None:
         self.log(LogEvent.create(LogLevel.DEBUG, source, message))
