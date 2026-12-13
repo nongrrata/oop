@@ -9,7 +9,7 @@ class Hospital(Building):
         self._build_progress += 0.25
 
     def produce(self, unit: Unit):
-        if not self.is_completed:
+        if not self.is_completed():
             return False
         unit.heal()
 

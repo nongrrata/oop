@@ -55,7 +55,7 @@ class Building(ABC):
     def take_damage(self, damage: int) -> int:
         if damage <= 0:
             raise ValueError("Величина урона должна быть положительной")
-        self._current_health =- damage
+        self._current_health -= damage
         if self._current_health < 0:
             self._current_health = 0
 

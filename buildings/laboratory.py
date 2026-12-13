@@ -8,7 +8,7 @@ class Laboratory(Building):
         self._build_progress += 0.25
 
     def produce(self):
-        if not self.is_completed:
+        if not self.is_completed():
             raise RuntimeError("Лаборатория еще не готова для исследования")
 
     def symbol(self):
