@@ -153,9 +153,9 @@ class GameEngine(GameMediator):
 
     def _capture_map(self) -> tuple[MapData, list[NeutralObjectData]]:
         terrain_rows, amount_rows, neutrals = [], [], []
-        for y in range(self._map_height):
+        for y in range(1, self._map_height + 1):
             terrain_row, amount_row = [], []
-            for x in range(self._map_width):
+            for x in range(1, self._map_width + 1):
                 cell = self._map.get_cell((x, y))
                 real = cell.terrain.real_terrain
                 terrain_row.append(self._terrain_code(real))
@@ -187,17 +187,17 @@ class GameEngine(GameMediator):
         progress = memento.game_progress_data
 
         def check_bounds(x: int, y: int, what: str):
-            if not (0 <= x < map_data.width and 0 <= y < map_data.height):
+            if not (1 <= x <= map_data.width and 1 <= y <= map_data.height):
                 raise ValueError(f"{what}: позиция ({x}, {y}) вне карты {map_data.width}x{map_data.height}")
 
         terrain_map = TerrainMap(map_data.width, map_data.height, map_data.max_units)
-        for y in range(map_data.height):
-            for x in range(map_data.width):
-                code = map_data.terrain_types[y][x]
+        for y in range(1, map_data.height + 1):
+            for x in range(1, map_data.width + 1):
+                code = map_data.terrain_types[y - 1][x - 1]
                 if code >= len(TERRAIN_CLASSES):
                     raise ValueError(f"Неизвестный код ландшафта {code} в клетке ({x}, {y})")
                 terrain = TERRAIN_CLASSES[code]()
-                amount = map_data.resource_amounts[y][x]
+                amount = map_data.resource_amounts[y - 1][x - 1]
                 if terrain.resource is None and amount != 0:
                     raise ValueError(f"В клетке ({x}, {y}) нет ресурса, но остаток {amount}")
                 terrain.restore_resource_amount(amount)
