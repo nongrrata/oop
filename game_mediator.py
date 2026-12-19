@@ -42,7 +42,7 @@ class GameMediator:
         if obj is not None:
             obj.interact(unit)
             if isinstance(obj, TreasureChest):
-                self.notify_resource_collected(Resources("gold"), 50)
+                self.notify_resource_collected(Resources.GOLD.value, 50)
 
     def notify_resource_collected(self, resource: str, amount: int):
         self._resource_system.add_resources(resource, amount)
