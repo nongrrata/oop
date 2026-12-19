@@ -12,6 +12,14 @@ class Unit(ABC):
         cls._next_id += 1
         return current_id
 
+    @classmethod
+    def peek_next_id(cls) -> int:
+        return Unit._next_id
+
+    @classmethod
+    def set_next_id(cls, value: int):
+        Unit._next_id = value
+
     def __init__(self, info: UnitTypeInfo, x: int, y: int):
         self._id = Unit.next_id()
         self._info = info
@@ -23,6 +31,13 @@ class Unit(ABC):
 
     def set_logger(self, logger: ILogger):
         self._game_logger = logger
+
+    def restore_state(self, unit_id: int, health: int, attack: int, armor: int, position: tuple[int, int]):
+        self._id = unit_id
+        self._current_health = health
+        self._current_attack = attack
+        self._current_armor_bonus = armor - self._info._base_armor.value
+        self._position = position
 
     def __str__(self) -> str:
         return f"Unit(id={self._id}, type={self.get_type()}, hp={self._current_health}/{self.max_health}, pos={self._position})"

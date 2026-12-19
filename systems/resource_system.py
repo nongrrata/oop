@@ -17,6 +17,13 @@ class ResourceSystem:
     @property
     def gold(self) -> int: return self._resources[Resources.GOLD.value]
 
+    def restore(self, wood: int, metal: int, gold: int):
+        self._resources = {
+            Resources.WOOD.value: wood,
+            Resources.METAL.value: metal,
+            Resources.GOLD.value: gold
+        }
+
     def get_resource(self, resource: str):
         return self._resources[resource]
 

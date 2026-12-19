@@ -3,7 +3,7 @@ from attributes.health import Health
 from attributes.attack import Attack
 from attributes.armor import Armor
 from game_facade import GameFacade
-from game_mediator import GameMediator
+from game_engine import GameEngine
 from handlers.create_handler import CreateHandler
 from handlers.attack_handler import AttackHandler
 from handlers.build_handler import BuildHandler
@@ -16,6 +16,8 @@ from handlers.stats_handler import StatsHandler
 from handlers.distribute_res_handler import DistributeHandler
 from handlers.set_logger_handler import SetLoggerHandler
 from handlers.set_format_handler import SetFormatHandler
+from handlers.save_handler import SaveHandler
+from handlers.load_handler import LoadHandler
 from game_logging import LoggingProxy, NullLogger, TextFormatter
 from game_loop import GameLoop
 
@@ -37,15 +39,18 @@ def build_chain(facade: GameFacade):
     distribute = DistributeHandler(facade)
     set_logger = SetLoggerHandler(facade)
     set_format = SetFormatHandler(facade)
+    save = SaveHandler(facade)
+    load = LoadHandler(facade)
 
     create.set_next(attack).set_next(build).set_next(collect).set_next(heal).set_next(move) \
-    .set_next(produce).set_next(research).set_next(stats).set_next(distribute).set_next(set_logger).set_next(set_format)
+    .set_next(produce).set_next(research).set_next(stats).set_next(distribute).set_next(set_logger).set_next(set_format) \
+    .set_next(save).set_next(load)
 
     return create
 
 def build_game() -> GameFacade:
     logger = LoggingProxy(NullLogger(), TextFormatter())
-    mediator = GameMediator(logger)
+    mediator = GameEngine(logger)
     mediator.setup_map(12, 17, 35)
     mediator.setup_base(200, 1, (1, 1))
     facade = GameFacade(mediator, logger)

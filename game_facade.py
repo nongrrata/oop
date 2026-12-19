@@ -1,9 +1,13 @@
 from game_mediator import GameMediator
 from game_logging import LoggingProxy
+from persistence import GameSaver, GameLoader
 
 class GameFacade:
-    def __init__(self, mediator: GameMediator, logger: LoggingProxy | None = None):
+    def __init__(self, mediator: GameMediator, logger: LoggingProxy | None = None,
+                 saver: GameSaver | None = None, loader: GameLoader | None = None):
         self._mediator = mediator
+        self._saver = saver if saver is not None else GameSaver()
+        self._loader = loader if loader is not None else GameLoader()
         self._game_logger: LoggingProxy = logger if logger is not None else LoggingProxy()
         self._first_handler = None
         self._last_stats: list[str] | None = None
@@ -47,6 +51,32 @@ class GameFacade:
 
     def produce_unit(self, unit_type: str):
         self._mediator.produce_unit(unit_type)
+
+    def save_game(self, filename: str) -> str:
+        try:
+            memento = self._saver.save(self._mediator, filename)
+        except Exception as error:
+            self._game_logger.error("SAVE", f"не удалось сохранить '{filename}': {error}")
+            raise
+        message = f"Игра сохранена: {filename} (CRC32 {memento.checksum:08x})"
+        self._game_logger.info("SAVE", message)
+        self._last_stats = [message]
+        return message
+
+    def load_game(self, filename: str) -> str:
+        try:
+            memento = self._loader.load(filename)
+            self._mediator.restore(memento)
+        except Exception as error:
+            self._game_logger.error("LOAD", f"не удалось загрузить '{filename}': {error}")
+            raise
+        message = f"Игра загружена: {filename}"
+        self._game_logger.info("LOAD", f"{message}, юнитов: {len(memento.units_data)}, "
+                                       f"зданий: {len(memento.base_data.buildings)}")
+        self._last_stats = [message, f"units: {len(memento.units_data)}, "
+                                     f"buildings: {len(memento.base_data.buildings)}, "
+                                     f"turn: {memento.game_progress_data.turn_number}"]
+        return message
 
     def get_stats(self, scope: str) -> list[str]:
         self._last_stats = self._mediator.stats(scope)

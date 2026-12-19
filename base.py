@@ -22,6 +22,24 @@ class Base:
     @property
     def position(self) -> tuple[int, int]: return self._position
 
+    @property
+    def health(self) -> float: return self._health
+
+    @property
+    def def_lvl(self) -> int: return self._def_lvl
+
+    @property
+    def resources(self) -> dict[str, int]: return dict(self._resources)
+
+    @property
+    def is_disposed(self) -> bool: return self._is_disposed
+
+    def restore_state(self, health: float, def_lvl: int, resources: dict[str, int], is_disposed: bool):
+        self._health = health
+        self._def_lvl = def_lvl
+        self._resources = dict(resources)
+        self._is_disposed = is_disposed
+
     def level_up(self):
         self._def_lvl += 1
         self._game_logger.info("BASE", f"Уровень защиты базы повышен до {self._def_lvl}")

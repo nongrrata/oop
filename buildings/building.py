@@ -16,6 +16,14 @@ class Building(ABC):
         cls._next_id += 1
         return current_id
 
+    @classmethod
+    def peek_next_id(cls) -> int:
+        return Building._next_id
+
+    @classmethod
+    def set_next_id(cls, value: int):
+        Building._next_id = value
+
     def __init__(self, type: BuildingType, health: int, position: tuple[int, int]):
         self._id = Building.next_id()
         self._type = type
@@ -38,6 +46,12 @@ class Building(ABC):
 
     @property
     def position(self) -> tuple[int, int]: return self._position
+
+    def restore_state(self, building_id: int, health: int, build_progress: float, resource: int):
+        self._id = building_id
+        self._current_health = health
+        self._build_progress = build_progress
+        self._resource = resource
 
     def get_resource(self, amount: int):
         if amount <= 0:

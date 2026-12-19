@@ -17,6 +17,12 @@ class Terrain(ABC):
     @property
     def resource(self) -> Resources | None: return self._resource
 
+    @property
+    def resource_amount(self) -> int: return self._resource_amount
+
+    def restore_resource_amount(self, amount: int):
+        self._resource_amount = amount
+
     def is_empty(self) -> bool:
         return self._resource_amount == 0
 

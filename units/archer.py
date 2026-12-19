@@ -10,6 +10,12 @@ class MedicArcher(Archer):
         super().__init__(info, x, y)
         self._can_heal = True
 
+    @property
+    def heal_flag(self) -> bool: return self._can_heal
+
+    def restore_heal_flag(self, value: bool):
+        self._can_heal = value
+
     def can_heal(self) -> bool:
         self._can_heal = False
         return not self._can_heal

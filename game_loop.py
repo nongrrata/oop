@@ -80,7 +80,7 @@ class GameLoop:
                     elif ch.isprintable():
                         self._input_buffer += ch
 
-                self._terrain_map.render(self._stats_lines, self._input_buffer)
+                self._facade.terrain_map.render(self._stats_lines, self._input_buffer)
                 
                 time.sleep(0.03)
                 

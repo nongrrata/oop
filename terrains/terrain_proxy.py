@@ -13,6 +13,9 @@ class TerrainProxy(Terrain):
         self._real_terrain.set_logger(logger)
 
     @property
+    def real_terrain(self) -> Terrain: return self._real_terrain
+
+    @property
     def resource(self) -> Resources: return self._real_terrain.resource
 
     @property

@@ -63,6 +63,9 @@ class Cell:
             raise RuntimeError("На клетке нет здания")
         self._building = None        
 
+    def set_terrain(self, terrain: "TerrainProxy"):
+        self._terrain = terrain
+
     def set_neutral(self, obj):
         self._neutral = obj
         self._logger.debug("Установлен %s на клетку (%d, %d)", self.neutral.symbol(), self._pos[0], self._pos[1])
